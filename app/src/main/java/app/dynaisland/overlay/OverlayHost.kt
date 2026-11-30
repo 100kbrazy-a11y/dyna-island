@@ -68,13 +68,44 @@ class OverlayHost(private val ctx: Context, private val windowType: Int) {
 
     private val host = object : IslandHost {
         override fun setFocusable(focusable: Boolean) = this@OverlayHost.setFocusable(focusable)
+        override fun reserve(widthPx: Int, heightPx: Int) = this@OverlayHost.reserve(widthPx, heightPx)
+        override fun fit(widthPx: Int, heightPx: Int) = this@OverlayHost.fit(widthPx, heightPx)
+    }
+
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var fitTask: Runnable? = null
+
+    private fun applySize(w: Int, h: Int) {
+        val v = view ?: return
+        val p = lp ?: return
+        if (p.width == w && p.height == h) return
+        p.width = w
+        p.height = h
+        try { wm.updateViewLayout(v, p) } catch (_: Throwable) {}
+    }
+
+    /** Grow immediately (never shrink), so the content can animate without the window getting in the way. */
+    fun reserve(w: Int, h: Int) {
+        val p = lp ?: return
+        fitTask?.let { handler.removeCallbacks(it) }
+        fitTask = null
+        applySize(maxOf(p.width, w), maxOf(p.height, h))
+    }
+
+    /** Shrink to the real content size once things stop moving. */
+    fun fit(w: Int, h: Int) {
+        fitTask?.let { handler.removeCallbacks(it) }
+        val t = Runnable { applySize(w.coerceAtLeast(1), h.coerceAtLeast(1)); fitTask = null }
+        fitTask = t
+        handler.postDelayed(t, 420)
     }
 
     fun show() {
         if (view != null) return
+        val dens = ctx.resources.displayMetrics.density
         val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
+            (300 * dens).toInt(),
+            (90 * dens).toInt(),
             windowType,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
@@ -121,6 +152,8 @@ class OverlayHost(private val ctx: Context, private val windowType: Int) {
     fun hide() {
         val v = view ?: return
         try { wm.removeViewImmediate(v) } catch (_: Throwable) {}
+        fitTask?.let { handler.removeCallbacks(it) }
+        fitTask = null
         lifecycleOwner?.stop()
         lifecycleOwner = null
         view = null

@@ -113,7 +113,12 @@ fun Row2(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (glyph != null) Text(glyph, fontSize = 22.sp)
+        if (glyph != null) {
+            Box(
+                Modifier.size(32.dp).clip(RoundedCornerShape(9.dp)).background(Color(0x1FFFFFFF)),
+                contentAlignment = Alignment.Center,
+            ) { Glyph(glyph, Color(app.dynaisland.DynaApp.prefs.accent), 19.dp, 1.8f) }
+        }
         Column(Modifier.weight(1f)) {
             Text(title, fontSize = 16.sp, color = Color.White)
             if (desc != null) Text(desc, fontSize = 12.5.sp, color = Muted, modifier = Modifier.padding(top = 2.dp))
@@ -252,7 +257,7 @@ fun ActionDialog(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(t.glyph, fontSize = 20.sp)
+                        Glyph(t.glyph, Color.White, 22.dp)
                         Text(t.label, fontSize = 15.sp, color = Color.White, modifier = Modifier.weight(1f))
                         if (t.needsA11y) Text("needs accessibility", fontSize = 10.sp, color = Muted)
                     }

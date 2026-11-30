@@ -421,7 +421,7 @@ fun ControlsScreen(back: () -> Unit) {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (i > 0) SmallButton("↑") { s.setControlItems(items.toMutableList().also { l -> l.add(i - 1, l.removeAt(i)) }) }
                         if (i < items.size - 1) SmallButton("↓") { s.setControlItems(items.toMutableList().also { l -> l.add(i + 1, l.removeAt(i)) }) }
-                        SmallButton("✕", Bad.copy(alpha = 0.55f)) { s.setControlItems(items.toMutableList().also { l -> l.removeAt(i) }) }
+                        SmallButton("Remove", Bad.copy(alpha = 0.55f)) { s.setControlItems(items.toMutableList().also { l -> l.removeAt(i) }) }
                     }
                 }
             }
@@ -485,7 +485,7 @@ fun AppsScreen(back: () -> Unit) {
                                 s.setRule(rule.copy(accent = AppColors[(i + 1) % AppColors.size]))
                             }
                     )
-                    Text(if (hidden) "🙈" else "👁️", fontSize = 20.sp, modifier = Modifier.tap { s.toggleHiddenApp(app.pkg) }.padding(4.dp))
+                    Box(Modifier.tap { s.toggleHiddenApp(app.pkg) }.padding(6.dp)) { Ico(if (hidden) Ic.EYE_OFF else Ic.EYE, if (hidden) Muted else Color.White, 22.dp) }
                     Switch(
                         checked = rule.enabled, onCheckedChange = { s.setRule(rule.copy(enabled = it)) },
                         colors = SwitchDefaults.colors(checkedTrackColor = Good, checkedThumbColor = Color.White, uncheckedTrackColor = Line, uncheckedThumbColor = Muted, uncheckedBorderColor = Line),
@@ -571,8 +571,8 @@ fun AdvancedScreen(back: () -> Unit) {
     Screen("Advanced", back) {
         Card("Engine") {
             ChoiceRow(
-                "How the island is drawn", "Automatic uses Accessibility when it's on, otherwise the overlay permission.",
-                listOf("AUTO" to "Automatic", "ACCESSIBILITY" to "Accessibility only", "OVERLAY" to "Overlay only"), s.mode,
+                "How the island is drawn", "Recommended: the overlay window draws it, the accessibility service handles gestures and system actions.",
+                listOf("AUTO" to "Overlay draws, accessibility controls", "ACCESSIBILITY" to "Accessibility draws it too", "OVERLAY" to "Overlay only"), s.mode,
             ) { s.mode = it; Coordinator.refresh(ctx) }
             Divider()
             SwitchRow("Start when the phone boots", null, "🚀", s.startOnBoot) { s.startOnBoot = it }

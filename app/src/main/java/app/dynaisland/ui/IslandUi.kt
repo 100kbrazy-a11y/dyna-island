@@ -42,6 +42,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -99,6 +101,12 @@ import kotlinx.coroutines.delay
 
 interface IslandHost {
     fun setFocusable(focusable: Boolean)
+
+    /** Make the window at least this big right now (used before an animation grows the island). */
+    fun reserve(widthPx: Int, heightPx: Int) {}
+
+    /** Shrink the window to this size once the animation has settled. */
+    fun fit(widthPx: Int, heightPx: Int) {}
 }
 
 object NoHost : IslandHost {
@@ -132,7 +140,10 @@ fun IslandUi(
             (s.hideOnHome && Env.onHome) ||
             (Env.foregroundPkg.isNotEmpty() && Env.foregroundPkg in s.hiddenApps())
         )
-    if (hiddenByEnv && state.activities.none { it.alert }) return
+    if (hiddenByEnv && state.activities.none { it.alert }) {
+        SideEffect { host.fit(1, 1) }
+        return
+    }
 
     val base = LocalDensity.current
     val scale = s.scale / 100f
@@ -158,7 +169,10 @@ private fun IslandContent(state: IslandState, host: IslandHost, preview: Boolean
         state.spotlightId != null && primary.id == state.spotlightId -> Mode.PEEK
         else -> Mode.COMPACT
     }
-    if (primary == null && !state.expanded && s.idleMode == "HIDDEN" && !preview) return
+    if (primary == null && !state.expanded && s.idleMode == "HIDDEN" && !preview) {
+        SideEffect { host.fit(1, 1) }
+        return
+    }
 
     LaunchedEffect(mode) { if (mode != Mode.EXPANDED) host.setFocusable(false) }
 
@@ -261,7 +275,23 @@ private fun IslandContent(state: IslandState, host: IslandHost, preview: Boolean
     val showBubble = mode == Mode.COMPACT && s.bubble && ordered.size > 1
     val bubbleExtra by animateDpAsState(if (showBubble) (idleH + 6f).dp else 0.dp, spec, label = "bubble")
 
-    Row(verticalAlignment = Alignment.Top) {
+    // The window is sized ahead of every animation and tightened afterwards, so Android never has to
+    // re-layout the window on each frame. This is what keeps the motion smooth.
+    val dn = LocalDensity.current
+    if (!preview) {
+        LaunchedEffect(mode, wTarget, showBubble, hTarget) {
+            val w = with(dn) { (wTarget + (if (showBubble) idleH + 6f else 0f) + 16f).dp.roundToPx() }
+            val h = with(dn) { (if (mode == Mode.EXPANDED) 440f else maxOf(hTarget, 72f) + 10f).dp.roundToPx() }
+            host.reserve(w, h)
+        }
+    }
+    val pad = with(dn) { 8.dp.roundToPx() }
+
+    Box(if (preview) Modifier else Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    Row(
+        Modifier.onSizeChanged { if (!preview) host.fit(it.width + pad * 2, it.height + pad) },
+        verticalAlignment = Alignment.Top,
+    ) {
         Spacer(Modifier.width(bubbleExtra))
         Box(
             Modifier
@@ -311,6 +341,7 @@ private fun IslandContent(state: IslandState, host: IslandHost, preview: Boolean
                 ) { LeadingGlyph(second, accentOf(second, s), 20.dp) }
             }
         }
+    }
     }
 }
 
@@ -431,7 +462,7 @@ fun LeadingGlyph(a: IslandActivity, accent: Color, size: Dp = 24.dp) {
         Pic(img, size, size / 3.4f)
     } else {
         Box(Modifier.size(size), contentAlignment = Alignment.Center) {
-            Text(a.glyph ?: a.kind.glyph, fontSize = (size.value * 0.72f).sp, color = accent, maxLines = 1)
+            Glyph(a.glyph ?: a.kind.glyph, accent, size * 0.82f, 1.9f)
         }
     }
 }
@@ -448,13 +479,13 @@ private fun CompactContent(a: IslandActivity, accent: Color, s: Prefs) {
 @Composable
 private fun Trailing(a: IslandActivity, accent: Color, s: Prefs) {
     when (a.kind) {
-        Kind.MEDIA -> if (s.waveform) Equalizer(a.media?.playing == true, accent) else T(if (a.media?.playing == true) "▶" else "⏸", 12, accent)
+        Kind.MEDIA -> if (s.waveform) Equalizer(a.media?.playing == true, accent) else Ico(if (a.media?.playing == true) Ic.PLAY else Ic.PAUSE, accent, 14.dp)
         Kind.CALL -> {
             val now = rememberNow(a.timerStart > 0)
             T(if (a.timerStart > 0) fmtClock(now - a.timerStart, false) else "…", 12, accent, FontWeight.SemiBold)
         }
         Kind.TIMER -> if (isStaticTimer(a)) {
-            T(a.text.take(9).ifBlank { a.glyph ?: "⏱️" }, 11, accent, FontWeight.SemiBold)
+            if (a.text.isBlank()) Glyph(a.glyph ?: "⏱️", accent, 16.dp) else T(a.text.take(9), 11, accent, FontWeight.SemiBold)
         } else {
             val now = rememberNow(!a.timerPaused)
             val v = timerValue(a, now)
@@ -607,7 +638,7 @@ private fun QuickPanel(state: IslandState, preview: Boolean) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
             T("Start a timer", 13, SOFT, FontWeight.SemiBold, modifier = Modifier.weight(1f))
             Box(Modifier.size(32.dp).clip(CircleShape).background(CHIP).tap { run(ControlItem(ActionType.OPEN_SETTINGS), null) }, contentAlignment = Alignment.Center) {
-                Text("⚙️", fontSize = 15.sp)
+                Ico(Ic.GEAR, Color.White, 17.dp, 1.8f)
             }
         }
         Row(
@@ -641,7 +672,7 @@ private fun ControlsBar(items: List<ControlItem>, a: IslandActivity?, run: (Cont
                 contentAlignment = Alignment.Center,
             ) {
                 val icon = if (it.type == ActionType.OPEN_APP && it.param.isNotBlank()) AppInfo.icon(ctx, it.param) else null
-                if (icon != null) Pic(icon, 24.dp, 7.dp) else Text(it.type.glyph, fontSize = 17.sp, color = Color.White)
+                if (icon != null) Pic(icon, 24.dp, 7.dp) else Glyph(it.type.glyph, Color.White, 20.dp, 1.8f)
             }
         }
     }
@@ -697,7 +728,7 @@ private fun MediaCard(a: IslandActivity, accent: Color) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             if (a.art != null) Pic(a.art, 54.dp, 12.dp) else Box(
                 Modifier.size(54.dp).clip(RoundedCornerShape(14.dp)).background(CHIP), contentAlignment = Alignment.Center
-            ) { Text("🎵", fontSize = 26.sp) }
+            ) { Ico(Ic.NOTE, SOFT, 26.dp, 1.8f) }
             Column(Modifier.weight(1f)) {
                 T(m.title, 16, Color.White, FontWeight.Bold)
                 T(m.artist, 14, SOFT)
@@ -760,28 +791,10 @@ private fun SeekBar(frac: Float, accent: Color, enabled: Boolean, onSeek: (Float
 
 @Composable
 fun MediaIcon(kind: Int, color: Color, dp: Dp) {
-    Canvas(Modifier.size(dp)) {
-        val w = this.size.width
-        val h = this.size.height
-        fun tri(x0: Float, x1: Float): Path = Path().apply {
-            moveTo(x0, h * 0.5f); lineTo(x1, h * 0.14f); lineTo(x1, h * 0.86f); close()
-        }
-        when (kind) {
-            1 -> drawPath(Path().apply { moveTo(w * 0.24f, h * 0.12f); lineTo(w * 0.9f, h * 0.5f); lineTo(w * 0.24f, h * 0.88f); close() }, color)
-            2 -> {
-                drawRoundRect(color, Offset(w * 0.2f, h * 0.14f), Size(w * 0.2f, h * 0.72f), CornerRadius(w * 0.05f))
-                drawRoundRect(color, Offset(w * 0.6f, h * 0.14f), Size(w * 0.2f, h * 0.72f), CornerRadius(w * 0.05f))
-            }
-            0 -> {
-                drawPath(tri(w * 0.82f, w * 0.34f), color)
-                drawRoundRect(color, Offset(w * 0.14f, h * 0.14f), Size(w * 0.1f, h * 0.72f), CornerRadius(w * 0.03f))
-            }
-            else -> {
-                drawPath(tri(w * 0.18f, w * 0.66f), color)
-                drawRoundRect(color, Offset(w * 0.76f, h * 0.14f), Size(w * 0.1f, h * 0.72f), CornerRadius(w * 0.03f))
-            }
-        }
-    }
+    Ico(
+        when (kind) { 0 -> Ic.PREV; 1 -> Ic.PLAY; 2 -> Ic.PAUSE; else -> Ic.NEXT },
+        color, dp, 1.6f,
+    )
 }
 
 // ---- calls
@@ -791,7 +804,7 @@ private fun CallCard(a: IslandActivity, accent: Color) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             if (a.art != null) Pic(a.art, 56.dp, 28.dp) else Box(
                 Modifier.size(56.dp).clip(CircleShape).background(Color(0xFF30D158)), contentAlignment = Alignment.Center
-            ) { Text("📞", fontSize = 24.sp) }
+            ) { Ico(Ic.PHONE, Color.White, 24.dp, 1.9f) }
             Column(Modifier.weight(1f)) {
                 T(a.title, 19, Color.White, FontWeight.Bold)
                 if (a.timerStart > 0) {
@@ -817,7 +830,7 @@ private fun TimerCard(a: IslandActivity, accent: Color) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Box(contentAlignment = Alignment.Center) {
                 if (frac >= 0f && !done) Ring(frac, accent, 56.dp, 5.dp) else Box(Modifier.size(56.dp).clip(CircleShape).background(CHIP))
-                Text(a.glyph ?: "⏱️", fontSize = 22.sp)
+                Glyph(a.glyph ?: "⏱️", Color.White, 24.dp)
             }
             Column(Modifier.weight(1f)) {
                 T(a.title, 14, SOFT)
@@ -836,7 +849,7 @@ private fun ChargingCard(a: IslandActivity, accent: Color) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         Box(contentAlignment = Alignment.Center) {
             Ring(a.progress.coerceAtLeast(0f), accent, 64.dp, 6.dp)
-            Text("⚡", fontSize = 22.sp)
+            Ico(Ic.BOLT, Color.White, 24.dp, 1.8f)
         }
         Column(Modifier.weight(1f)) {
             T(a.title, 18, Color.White, FontWeight.Bold)

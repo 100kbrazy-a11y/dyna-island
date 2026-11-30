@@ -11,8 +11,9 @@ import app.dynaisland.service.IslandAccessibilityService
 import app.dynaisland.service.IslandOverlayService
 
 /**
- * Decides where the island is drawn: through the Accessibility service (works over everything, no extra permission)
- * or through a foreground service with the "display over other apps" permission. Only one is ever active.
+ * The island is DRAWN by a regular "display over other apps" overlay window (fast, and it stays put), and is
+ * CONTROLLED by the accessibility service (global actions, which app is in front, screenshots, lock, etc.).
+ * If the overlay permission is missing, the accessibility service draws it as a fallback. Only one is ever shown.
  */
 object Coordinator {
     private var a11yHost: OverlayHost? = null
@@ -23,8 +24,8 @@ object Coordinator {
     private fun doRefresh(ctx: Context) {
         val s = DynaApp.prefs
         val svc = IslandAccessibilityService.instance
-        val useA11y = s.enabled && svc != null && s.mode != "OVERLAY"
-        val useOverlay = s.enabled && !useA11y && s.mode != "ACCESSIBILITY" && Perms.overlay(ctx)
+        val useOverlay = s.enabled && s.mode != "ACCESSIBILITY" && Perms.overlay(ctx)
+        val useA11y = s.enabled && !useOverlay && svc != null && s.mode != "OVERLAY"
 
         // accessibility-hosted island
         if (useA11y && svc != null) {
