@@ -943,7 +943,19 @@ private fun ExpandedContent(state: IslandState, host: IslandHost, preview: Boole
             verticalAlignment = Alignment.Top,
         ) { i ->
             val a = list.getOrNull(i)
-            if (a != null) Box(Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
+            if (a != null) Box(
+                Modifier
+                    .fillMaxWidth()
+                    // tapping the card itself (not its buttons) opens it, just like tapping the pill:
+                    // the chat for a message, the player for music, the clock for a timer
+                    .pointerInput(a.id) {
+                        detectTapGestures(onTap = {
+                            Haptics.click(view)
+                            Actions.run(ctx, ControlItem(ActionType.OPEN_ACTIVITY_APP), a, state, preview)
+                        })
+                    }
+                    .padding(horizontal = 18.dp),
+            ) {
                 ExpandedCard(a, accentOf(a, s), preview, host, state)
             }
         }
