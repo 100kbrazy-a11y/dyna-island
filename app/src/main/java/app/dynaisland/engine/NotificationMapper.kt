@@ -87,7 +87,7 @@ object NotificationMapper {
                 acts.add(ActivityAction(label, tone(label)) { try { act.actionIntent?.send() } catch (_: Throwable) {} })
             }
         }
-        val open: () -> Unit = { try { n.contentIntent?.send() } catch (_: Throwable) {} }
+        val open: () -> Unit = { openLikeATap(ctx, svc, sbn) }
         val id = "n:${sbn.key}"
         val accent = rule.accent
 
@@ -163,6 +163,37 @@ object NotificationMapper {
         )
         return Mapped(a, spotlight = old == null || old.text != shown)
     }
+
+    /** Does exactly what tapping the real notification does: opens the chat/screen it points to, then clears it if it auto-cancels. */
+    fun openLikeATap(ctx: Context, svc: NotificationListenerService, sbn: StatusBarNotification) {
+        val n = sbn.notification
+        var opened = false
+        val ci = n.contentIntent
+        if (ci != null) {
+            try {
+                if (android.os.Build.VERSION.SDK_INT >= 34) {
+                    val o = android.app.ActivityOptions.makeBasic()
+                    o.setPendingIntentBackgroundActivityStartMode(android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
+                    ci.send(ctx, 0, null, null, null, null, o.toBundle())
+                } else {
+                    ci.send()
+                }
+                opened = true
+            } catch (_: Throwable) {
+            }
+        }
+        if (!opened) {
+            AppInfo.launch(ctx, sbn.packageName)
+            return
+        }
+        if (n.flags and Notification.FLAG_AUTO_CANCEL != 0) {
+            try { svc.cancelNotification(sbn.key) } catch (_: Throwable) {}
+        }
+    }
+
+    /** True for the loud, heads-up kind of notification that would pop over the island. */
+    fun isHeadsUp(svc: NotificationListenerService, sbn: StatusBarNotification): Boolean =
+        importanceOf(svc, sbn) >= NotificationManager.IMPORTANCE_HIGH
 
     private fun sendReply(ctx: Context, act: Notification.Action, text: String) {
         try {

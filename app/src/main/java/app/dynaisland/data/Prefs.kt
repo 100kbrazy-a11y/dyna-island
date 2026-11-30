@@ -55,6 +55,8 @@ class Prefs(ctx: Context) {
     var onboardingDone: Boolean by p("onboardingDone", false)
     var allowExternal: Boolean by p("allowExternal", true)
     var schema: Int by p("schema", 1)
+    var hidePopups: Boolean by p("hidePopups", true)
+    var hideMinutes: Int by p("hideMinutes", 2)
 
     // ---- position & size
     var autoAlign: Boolean by p("autoAlign", true)
@@ -221,7 +223,8 @@ class Prefs(ctx: Context) {
 
     /** 0.1.1: the first version sized the island from the camera cut-out box, which was far too big. Reset those values once. */
     fun migrate() {
-        if (schema >= 2) return
+        if (schema >= 3) return
+        if (schema >= 2) { hidePopups = true; schema = 3; return }
         sp.edit()
             .remove("autoSize").remove("idleW").remove("idleH").remove("compactW").remove("expandedW")
             .remove("damping").remove("stiffness").remove("showOngoing")
@@ -230,6 +233,7 @@ class Prefs(ctx: Context) {
         autoSize = false; idleW = 96; idleH = 32; compactW = 186; expandedW = 336
         damping = 0.8f; stiffness = 700f; showOngoing = true
         iDouble = "NOTIFICATIONS"; iLong = "EXPAND"; iSwipeDown = "EXPAND"
-        schema = 2
+        hidePopups = true
+        schema = 3
     }
 }

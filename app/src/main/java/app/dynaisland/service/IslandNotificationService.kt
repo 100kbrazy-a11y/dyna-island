@@ -34,8 +34,29 @@ class IslandNotificationService : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification) = handle(sbn, initial = false)
 
+    /** key -> when the snooze ends. Used so a snoozed message stays on the island and doesn't peek twice. */
+    private val snoozed = HashMap<String, Long>()
+
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
+        if (snoozed.containsKey(sbn.key)) return // we hid it ourselves; the island keeps showing it
         Island.remove("n:${sbn.key}")
+    }
+
+    private fun shouldHidePopup(sbn: StatusBarNotification, m: NotificationMapper.Mapped): Boolean {
+        val p = DynaApp.prefs
+        if (!p.hidePopups) return false
+        val a = m.activity
+        if (a.kind != app.dynaisland.data.Kind.NOTIF || !a.transient) return false
+        val n = sbn.notification
+        if (n.flags and android.app.Notification.FLAG_ONGOING_EVENT != 0) return false
+        if (n.flags and android.app.Notification.FLAG_FOREGROUND_SERVICE != 0) return false
+        if (n.category == android.app.Notification.CATEGORY_CALL || n.category == android.app.Notification.CATEGORY_ALARM) return false
+        if (n.fullScreenIntent != null) return false
+        if (!NotificationMapper.isHeadsUp(this, sbn)) return false
+        // only while someone is actually looking at the phone, never on the lock screen
+        val pm = getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager
+        val km = getSystemService(android.content.Context.KEYGUARD_SERVICE) as android.app.KeyguardManager
+        return pm.isInteractive && !km.isKeyguardLocked
     }
 
     private fun handle(sbn: StatusBarNotification, initial: Boolean) {
@@ -45,6 +66,22 @@ class IslandNotificationService : NotificationListenerService() {
         } catch (_: Throwable) {
             null
         } ?: return
+        val now = System.currentTimeMillis()
+        val until = snoozed[sbn.key]
+        if (until != null) {
+            if (now >= until - 3000) { snoozed.remove(sbn.key); return } // our snooze ended and it came back: no second peek
+            snoozed.remove(sbn.key) // the app updated it while hidden: treat as new
+        }
         Island.post(m.activity, m.spotlight)
+        if (!initial && shouldHidePopup(sbn, m)) {
+            val ms = DynaApp.prefs.hideMinutes * 60_000L
+            try {
+                snoozed[sbn.key] = now + ms
+                snoozeNotification(sbn.key, ms)
+            } catch (_: Throwable) {
+                snoozed.remove(sbn.key)
+            }
+            if (snoozed.size > 50) snoozed.entries.removeAll { it.value < now }
+        }
     }
 }

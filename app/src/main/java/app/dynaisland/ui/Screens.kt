@@ -341,6 +341,8 @@ fun ActivitiesScreen(back: () -> Unit) {
                 listOf("SHOW" to "Show message text", "HIDE_TEXT" to "Hide text"), s.notifPrivacy,
             ) { s.notifPrivacy = it }
             Divider()
+            SwitchRow("Hide system pop-ups", "The island replaces the banner that drops down. The message returns to your notification shade after the delay below.", "🙈", s.hidePopups) { s.hidePopups = it }; Divider()
+            IntSlider("Back in the shade after", s.hideMinutes, 1, 15, " min"); Divider()
             SwitchRow("Silent notifications too", "Also peek for low-importance notifications", "🔈", s.popSilent) { s.popSilent = it }; Divider()
             SwitchRow("Ongoing notifications", "Show persistent ones such as services", "📌", s.showOngoing) { s.showOngoing = it }; Divider()
             SwitchRow("Timer sound", "Chime when a built-in timer ends", "⏰", s.timerSound) { s.timerSound = it }; Divider()
