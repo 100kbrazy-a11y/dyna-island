@@ -344,8 +344,7 @@ fun ActivitiesScreen(back: () -> Unit) {
                 listOf("SHOW" to "Show message text", "HIDE_TEXT" to "Hide text"), s.notifPrivacy,
             ) { s.notifPrivacy = it }
             Divider()
-            SwitchRow("Hide system pop-ups", "The island replaces the banner that drops down. The message returns to your notification shade after the delay below.", "🙈", s.hidePopups) { s.hidePopups = it }; Divider()
-            IntSlider("Back in the shade after", s.hideMinutes, 1, 15, " min") { s.hideMinutes = it }; Divider()
+            PopupsRows(); Divider()
             SwitchRow("Silent notifications too", "Also peek for low-importance notifications", "🔈", s.popSilent) { s.popSilent = it }; Divider()
             SwitchRow("Ongoing notifications", "Show persistent ones such as services", "📌", s.showOngoing) { s.showOngoing = it }; Divider()
             SwitchRow("Use my Clock app for timers", "Exact even with the screen off. Off = Dyna Island's own timers.", "⏰", s.useClockApp) { s.useClockApp = it }; Divider()
@@ -683,5 +682,35 @@ private fun RealVizRow() {
     ) { on ->
         if (on && !granted) ask.launch(android.Manifest.permission.RECORD_AUDIO)
         else { s.realViz = on; app.dynaisland.engine.AudioViz.restart(ctx) }
+    }
+}
+
+
+/** Banner hiding: perfect mode (one adb command) or the fallback that tucks banners away for a while. */
+@Composable
+private fun PopupsRows() {
+    val s = app.dynaisland.DynaApp.prefs
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val perfect = app.dynaisland.engine.Popups.perfect(ctx)
+    SwitchRow(
+        "Hide system pop-ups",
+        if (perfect) "Banners are off while the island is showing. Notifications go straight to your shade as normal."
+        else "The island replaces the banner. Without perfect mode the message is tucked away and returns to your shade after the delay below.",
+        "🙈", s.hidePopups,
+    ) { s.hidePopups = it; app.dynaisland.engine.Popups.sync(ctx) }
+    if (!perfect) {
+        Divider()
+        IntSlider("Back in the shade after", s.hideMinutes, 1, 15, " min") { s.hideMinutes = it }
+        Divider()
+        Row2(
+            "Unlock perfect mode",
+            "Run this once from a computer with your phone plugged in (USB debugging on). Tap to copy:\n" + app.dynaisland.engine.Popups.ADB,
+            "🔓",
+            onClick = {
+                val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("adb", app.dynaisland.engine.Popups.ADB))
+                Toast.makeText(ctx, "Copied", Toast.LENGTH_SHORT).show()
+            },
+        )
     }
 }

@@ -20,6 +20,41 @@ object NotificationMapper {
     class Mapped(val activity: IslandActivity, val spotlight: Boolean)
 
     private val seenAt = HashMap<String, Long>()
+    private val totals = HashMap<String, Long>()
+
+    private class Chrono(val base: Long, val countDown: Boolean, val text: String)
+
+    /** Finds a Chronometer inside the notification's own custom view. */
+    private fun readChrono(ctx: Context, n: Notification): Chrono? {
+        @Suppress("DEPRECATION")
+        val views = listOfNotNull(n.contentView, n.bigContentView, n.headsUpContentView)
+        for (rv in views) {
+            try {
+                val root = rv.apply(ctx, android.widget.FrameLayout(ctx))
+                val ch = findChrono(root) ?: continue
+                val cd = if (android.os.Build.VERSION.SDK_INT >= 24) ch.isCountDown else false
+                return Chrono(ch.base, cd, ch.text?.toString().orEmpty())
+            } catch (_: Throwable) {
+            }
+        }
+        return null
+    }
+
+    private fun findChrono(v: android.view.View): android.widget.Chronometer? {
+        if (v is android.widget.Chronometer) return v
+        if (v is android.view.ViewGroup) for (i in 0 until v.childCount) findChrono(v.getChildAt(i))?.let { return it }
+        return null
+    }
+
+    /** "4:59", "1:02:03", "−0:05" -> milliseconds (negative when the timer has run over). */
+    private fun parseClock(t: String): Long? {
+        val neg = t.trim().startsWith("-") || t.trim().startsWith("\u2212")
+        val parts = t.filter { it.isDigit() || it == ':' }.split(':').mapNotNull { it.toLongOrNull() }
+        if (parts.isEmpty() || parts.size > 3) return null
+        var sec = 0L
+        for (x in parts) sec = sec * 60 + x
+        return (if (neg) -sec else sec) * 1000
+    }
     private val SYSTEM_PKGS = setOf("android", "com.android.systemui", "com.google.android.gms", "com.android.providers.downloads")
     private val NEGATIVE = listOf("decline", "reject", "hang", "end call", "dismiss", "stop", "cancel", "delete", "ignore", "refus")
     private val POSITIVE = listOf("answer", "accept", "pick", "resume", "start")
@@ -138,8 +173,43 @@ object NotificationMapper {
             )
             return Mapped(a, spotlight = false)
         }
-        // a paused clock timer has no running clock, so show its text as it is
+        // Clock apps (Google Clock included) draw their timer with a custom view, so the time isn't in the
+        // notification's text. Inflate that view and read its chronometer, the same way the shade shows it.
         if (p.timerEnabled && isClock && ongoing) {
+            val c = readChrono(ctx, n)
+            val labels = n.actions?.map { it.title?.toString()?.lowercase().orEmpty() }.orEmpty()
+            val running = when {
+                labels.any { it.contains("pause") } -> true
+                labels.any { it.contains("resume") || it.contains("start") } -> false
+                else -> true
+            }
+            if (c != null) {
+                val nowMs = System.currentTimeMillis()
+                val rawLeft = c.base - android.os.SystemClock.elapsedRealtime()
+                val left = if (running) rawLeft else (parseClock(c.text) ?: rawLeft)
+                if (c.countDown || left > 0) {
+                    val total = maxOf(totals[id] ?: 0L, TimerEngine.requestedFor(left), left).coerceAtLeast(1000L)
+                    totals[id] = total
+                    if (totals.size > 30) totals.clear()
+                    val a = base(Kind.TIMER).copy(
+                        glyph = "⏱️", countDown = true,
+                        timerEnd = nowMs + left,
+                        timerPaused = !running, timerFrozenMs = left.coerceAtLeast(0),
+                        timerTotalMs = total,
+                        title = title.ifBlank { "Timer" },
+                    )
+                    return Mapped(a, spotlight = false)
+                }
+                // a stopwatch: counts up from its base
+                val a = base(Kind.TIMER).copy(
+                    glyph = "⏱️", countDown = false,
+                    timerStart = nowMs - (android.os.SystemClock.elapsedRealtime() - c.base),
+                    timerPaused = !running,
+                    timerFrozenMs = parseClock(c.text) ?: 0L,
+                    title = title.ifBlank { "Stopwatch" },
+                )
+                return Mapped(a, spotlight = false)
+            }
             return Mapped(base(Kind.TIMER).copy(glyph = "⏱️"), spotlight = false)
         }
         // ---- downloads / uploads

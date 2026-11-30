@@ -44,6 +44,7 @@ object Coordinator {
         } else {
             ctx.stopService(intent)
         }
+        app.dynaisland.engine.Popups.sync(ctx)
     }
 
     fun relayout() = Island.onMain {

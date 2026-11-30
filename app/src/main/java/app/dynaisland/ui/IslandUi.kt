@@ -235,7 +235,8 @@ private fun IslandContent(state: IslandState, host: IslandHost, preview: Boolean
         shownMode = targetMode
     }
     val mode = if (host.canvas || preview) targetMode else shownMode
-    val merged = mode == Mode.COMPACT && mediaAct != null && timerAct != null
+    // with the side bubble on, music and a timer each get their own spot instead of sharing the pill
+    val merged = mode == Mode.COMPACT && mediaAct != null && timerAct != null && !s.bubble
     val pillTop = if (preview) 0f else Env.pillTopDp / scale
     val offX = if (host.canvas && !preview) Env.pillOffsetXdp / scale else 0f
 
@@ -531,7 +532,15 @@ private fun IslandContent(state: IslandState, host: IslandHost, preview: Boolean
                             .background(bg)
                             .tap { Island.touch(state); state.selectedId = second.id; state.spotlightId = null },
                         contentAlignment = Alignment.Center,
-                    ) { LeadingGlyph(second, accentOf(second, s), 20.dp) }
+                    ) {
+                        if (second.kind == Kind.TIMER && !isStaticTimer(second)) {
+                            // a timer in the bubble is just its draining ring
+                            val now = rememberNow(!second.timerPaused)
+                            HollowRing(timerFrac(second, now), accentOf(second, s), (idleH * 0.56f).dp, 2.6.dp)
+                        } else {
+                            LeadingGlyph(second, accentOf(second, s), 20.dp)
+                        }
+                    }
                 }
             }
         }
@@ -722,8 +731,28 @@ fun HollowRing(fraction: Float, color: Color, size: Dp, stroke: Dp = 2.4.dp) {
     }
 }
 
+/** How much of a timer is left, 0..1 (a stopwatch sweeps once a minute). */
+fun timerFrac(t: IslandActivity, now: Long): Float {
+    val v = timerValue(t, now)
+    return when {
+        t.countDown && t.timerTotalMs > 0 -> (v.toFloat() / t.timerTotalMs).coerceIn(0f, 1f)
+        t.countDown -> 1f
+        else -> (v % 60_000L) / 60_000f
+    }
+}
+
 @Composable
 private fun CompactContent(a: IslandActivity, accent: Color, s: Prefs) {
+    if (a.kind == Kind.TIMER && !isStaticTimer(a)) {
+        // timer in the pill: time left on the left, the draining ring on the right
+        val now = rememberNow(!a.timerPaused)
+        Row(Modifier.fillMaxSize().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            T(fmtClock(timerValue(a, now), a.countDown), 13, if (a.timerPaused) SOFT else accent, FontWeight.SemiBold)
+            Spacer(Modifier.weight(1f))
+            HollowRing(timerFrac(a, now), accent, 17.dp)
+        }
+        return
+    }
     Row(Modifier.fillMaxSize().padding(horizontal = 9.dp), verticalAlignment = Alignment.CenterVertically) {
         LeadingGlyph(a, accent, 20.dp)
         Spacer(Modifier.weight(1f))

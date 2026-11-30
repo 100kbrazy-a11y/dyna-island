@@ -40,6 +40,7 @@ class IslandAccessibilityService : AccessibilityService() {
         if (pkg != Env.foregroundPkg) {
             Env.foregroundPkg = pkg
             Env.onHome = pkg in Env.homePackages
+            app.dynaisland.engine.Popups.sync(applicationContext)
         }
     }
 
@@ -48,6 +49,7 @@ class IslandAccessibilityService : AccessibilityService() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         Coordinator.relayout()
+        app.dynaisland.engine.Popups.sync(applicationContext)
     }
 
     override fun onUnbind(intent: android.content.Intent?): Boolean {

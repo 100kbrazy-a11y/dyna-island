@@ -74,6 +74,62 @@ object MediaWatcher {
         refresh()
     }
 
+    // ---- album art: some players only give a link to the picture, others only put it in their notification
+    private val uriArt = HashMap<String, Bitmap>()
+    private val loading = HashSet<String>()
+    private var lastColorSrc: Bitmap? = null
+    private var lastColor = 0
+
+    private fun colorOf(b: Bitmap?): Int {
+        if (b == null) return 0
+        if (b !== lastColorSrc) { lastColorSrc = b; lastColor = AppInfo.dominantColor(b) }
+        return lastColor
+    }
+
+    private fun artFor(ctx: Context, meta: MediaMetadata, pkg: String): Bitmap? {
+        meta.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)?.let { return it }
+        meta.getBitmap(MediaMetadata.METADATA_KEY_ART)?.let { return it }
+        meta.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)?.let { return it }
+        val uri = meta.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI)
+            ?: meta.getString(MediaMetadata.METADATA_KEY_ART_URI)
+            ?: meta.getString(MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI)
+        if (!uri.isNullOrBlank()) {
+            uriArt[uri]?.let { return it }
+            if (uri.startsWith("content:") || uri.startsWith("file:") || uri.startsWith("android.resource:")) loadUri(ctx, uri)
+        }
+        // last resort: the large picture in the player's own media notification
+        return try {
+            app.dynaisland.service.IslandNotificationService.instance?.activeNotifications
+                ?.firstOrNull { it.packageName == pkg && it.notification.extras.containsKey(android.app.Notification.EXTRA_MEDIA_SESSION) }
+                ?.notification?.getLargeIcon()?.loadDrawable(ctx)
+                ?.let { d -> androidx.core.graphics.drawable.toBitmap(d, 256, 256) }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun loadUri(ctx: Context, uri: String) {
+        if (!loading.add(uri)) return
+        Thread {
+            val bmp = try {
+                ctx.contentResolver.openInputStream(android.net.Uri.parse(uri))?.use { input ->
+                    val raw = android.graphics.BitmapFactory.decodeStream(input)
+                    raw?.let { Bitmap.createScaledBitmap(it, 256, 256 * it.height / it.width.coerceAtLeast(1), true) }
+                }
+            } catch (_: Throwable) {
+                null
+            }
+            main.post {
+                loading.remove(uri)
+                if (bmp != null) {
+                    if (uriArt.size > 12) uriArt.clear()
+                    uriArt[uri] = bmp
+                    refresh()
+                }
+            }
+        }.start()
+    }
+
     private fun isPlaying(c: MediaController): Boolean {
         val s = c.playbackState?.state ?: return false
         return s == PlaybackState.STATE_PLAYING || s == PlaybackState.STATE_BUFFERING
@@ -105,9 +161,7 @@ object MediaWatcher {
         val artist = (meta.getString(MediaMetadata.METADATA_KEY_ARTIST)
             ?: meta.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
             ?: meta.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE) ?: "").trim()
-        val art: Bitmap? = meta.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
-            ?: meta.getBitmap(MediaMetadata.METADATA_KEY_ART)
-            ?: meta.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+        val art: Bitmap? = artFor(ctx, meta, best.packageName)
         val data = MediaData(
             controller = best,
             packageName = best.packageName,
@@ -130,7 +184,7 @@ object MediaWatcher {
             text = artist,
             icon = AppInfo.icon(ctx, best.packageName),
             art = art,
-            accent = prefs.rule(best.packageName).accent.takeIf { it != 0 } ?: AppInfo.dominantColor(art),
+            accent = prefs.rule(best.packageName).accent.takeIf { it != 0 } ?: colorOf(art),
             media = data,
             boost = if (trusted) 6 else 0,
             expiresAt = if (playing) 0L else now + prefs.keepPausedSec * 1000L,

@@ -30,6 +30,15 @@ object TimerEngine {
     private val main = Handler(Looper.getMainLooper())
     private var counter = 0
 
+    private var requestedMs = 0L
+    private var requestedAt = 0L
+
+    /** If we just asked the Clock app for a timer, its full length (so the ring starts full and drains correctly). */
+    fun requestedFor(leftMs: Long): Long {
+        val since = System.currentTimeMillis() - requestedAt
+        return if (requestedMs > 0 && since in 0..20_000 && leftMs in (requestedMs - since - 5000)..requestedMs) requestedMs else 0L
+    }
+
     fun startCountdown(ctx: Context, ms: Long, label: String = "Timer"): String {
         // Prefer the phone's Clock app: its timers keep exact time with the screen off and survive restarts,
         // and the island shows them from Clock's notification (ring + time left).
@@ -41,6 +50,8 @@ object TimerEngine {
                 .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
             try {
                 if (i.resolveActivity(ctx.packageManager) != null) {
+                    requestedMs = ms
+                    requestedAt = System.currentTimeMillis()
                     ctx.startActivity(i)
                     Island.setExpanded(false)
                     return "clock"

@@ -37,14 +37,26 @@ class IslandNotificationService : NotificationListenerService() {
     /** key -> when the snooze ends. Used so a snoozed message stays on the island and doesn't peek twice. */
     private val snoozed = HashMap<String, Long>()
 
+    /** island id -> notification keys feeding it (clock apps can post more than one notification per timer) */
+    private val feeds = HashMap<String, MutableSet<String>>()
+
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
+        if (sbn.notification?.extras?.containsKey(android.app.Notification.EXTRA_MEDIA_SESSION) == true) MediaWatcher.refresh()
         if (snoozed.containsKey(sbn.key)) return // we hid it ourselves; the island keeps showing it
-        Island.remove("n:${sbn.key}")
+        val id = feeds.entries.firstOrNull { sbn.key in it.value }?.key
+        if (id != null) {
+            val keys = feeds[id]!!
+            keys.remove(sbn.key)
+            if (keys.isEmpty()) { feeds.remove(id); Island.remove(id) }
+        } else {
+            Island.remove("n:${sbn.key}")
+        }
     }
 
     private fun shouldHidePopup(sbn: StatusBarNotification, m: NotificationMapper.Mapped): Boolean {
         val p = DynaApp.prefs
         if (!p.hidePopups) return false
+        if (app.dynaisland.engine.Popups.perfect(this)) return false // banners are switched off system-wide instead
         val a = m.activity
         if (a.kind != app.dynaisland.data.Kind.NOTIF || !a.transient) return false
         val n = sbn.notification
@@ -61,11 +73,20 @@ class IslandNotificationService : NotificationListenerService() {
 
     private fun handle(sbn: StatusBarNotification, initial: Boolean) {
         if (!DynaApp.prefs.enabled) return
-        val m = try {
+        if (sbn.notification?.extras?.containsKey(android.app.Notification.EXTRA_MEDIA_SESSION) == true) {
+            MediaWatcher.refresh() // the player's notification may carry the album art
+        }
+        var m = try {
             NotificationMapper.map(applicationContext, this, sbn, initial)
         } catch (_: Throwable) {
             null
         } ?: return
+        if (m.activity.kind == app.dynaisland.data.Kind.TIMER && sbn.packageName.contains("clock", true)) {
+            // one island entry per clock app, however many notifications it posts for the same timer
+            val id = "clock:${sbn.packageName}"
+            feeds.getOrPut(id) { HashSet() }.add(sbn.key)
+            m = NotificationMapper.Mapped(m.activity.copy(id = id), m.spotlight)
+        }
         val now = System.currentTimeMillis()
         val until = snoozed[sbn.key]
         if (until != null) {
