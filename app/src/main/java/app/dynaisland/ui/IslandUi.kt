@@ -759,17 +759,32 @@ fun timerFrac(t: IslandActivity, now: Long): Float {
  * A thin ring around the camera hole that fills as the song plays, with the album colour fading along it.
  * The pill is centred on the camera, so the ring is drawn at the pill's centre.
  */
+/** Where the song is right now, in ms, ticking while it plays. */
 @Composable
-private fun CameraRing(a: IslandActivity, accent: Color) {
-    val m = a.media ?: return
-    if (m.duration <= 0) return
+fun rememberSongPos(m: app.dynaisland.data.MediaData): Long {
     val playing = m.playing
     val nowE = produceState(SystemClock.elapsedRealtime(), playing) {
         value = SystemClock.elapsedRealtime()
         while (playing) { delay(500); value = SystemClock.elapsedRealtime() }
     }.value
-    var pos = if (playing) m.position + ((nowE - m.stamp) * m.speed).toLong() else m.position
-    pos = pos.coerceIn(0, m.duration)
+    val pos = if (playing) m.position + ((nowE - m.stamp) * m.speed).toLong() else m.position
+    return if (m.duration > 0) pos.coerceIn(0, m.duration) else pos.coerceAtLeast(0)
+}
+
+/** 1:05 / 12:30 / 1:02:03, no leading zero, for the small pill. */
+fun fmtShort(ms: Long): String {
+    val t = ms.coerceAtLeast(0) / 1000
+    val h = t / 3600
+    val m = (t % 3600) / 60
+    val sec = t % 60
+    return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec)
+}
+
+@Composable
+private fun CameraRing(a: IslandActivity, accent: Color) {
+    val m = a.media ?: return
+    if (m.duration <= 0) return
+    val pos = rememberSongPos(m)
     val target = pos.toFloat() / m.duration
     val frac by animateFloatAsState(target, tween(500, easing = LinearEasing), label = "camring")
     val scale = DynaApp.prefs.scale / 100f
@@ -815,6 +830,21 @@ private fun CompactContent(a: IslandActivity, accent: Color, s: Prefs) {
             T(fmtClock(timerValue(a, now), a.countDown), 13, if (a.timerPaused) SOFT else accent, FontWeight.SemiBold)
             Spacer(Modifier.weight(1f))
             HollowRing(timerFrac(a, now), accent, 17.dp)
+        }
+        return
+    }
+    val m = a.media
+    if (a.kind == Kind.MEDIA && m != null && m.duration > 0) {
+        // music: art + time played on the left, time left + visualizer on the right, ring around the camera between
+        val pos = rememberSongPos(m)
+        Row(Modifier.fillMaxSize().padding(horizontal = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+            LeadingGlyph(a, accent, 20.dp)
+            Spacer(Modifier.width(6.dp))
+            T(fmtShort(pos), 11, SOFT, FontWeight.Medium)
+            Spacer(Modifier.weight(1f))
+            T("-" + fmtShort(m.duration - pos), 11, SOFT, FontWeight.Medium)
+            Spacer(Modifier.width(6.dp))
+            Trailing(a, accent, s)
         }
         return
     }
