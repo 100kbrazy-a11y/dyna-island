@@ -43,6 +43,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.foundation.layout.sizeIn
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
@@ -753,8 +755,59 @@ fun timerFrac(t: IslandActivity, now: Long): Float {
     }
 }
 
+/**
+ * A thin ring around the camera hole that fills as the song plays, with the album colour fading along it.
+ * The pill is centred on the camera, so the ring is drawn at the pill's centre.
+ */
+@Composable
+private fun CameraRing(a: IslandActivity, accent: Color) {
+    val m = a.media ?: return
+    if (m.duration <= 0) return
+    val playing = m.playing
+    val nowE = produceState(SystemClock.elapsedRealtime(), playing) {
+        value = SystemClock.elapsedRealtime()
+        while (playing) { delay(500); value = SystemClock.elapsedRealtime() }
+    }.value
+    var pos = if (playing) m.position + ((nowE - m.stamp) * m.speed).toLong() else m.position
+    pos = pos.coerceIn(0, m.duration)
+    val target = pos.toFloat() / m.duration
+    val frac by animateFloatAsState(target, tween(500, easing = LinearEasing), label = "camring")
+    val scale = DynaApp.prefs.scale / 100f
+    val holeDp = if (Env.cutoutWdp > 0f) (minOf(Env.cutoutWdp, Env.cutoutHdp) * 0.42f / scale).coerceIn(9f, 20f) else 12f
+    // a second colour: the album colour shifted a little in hue and brightness, for the fade along the ring
+    val second = remember(accent) {
+        val hsv = FloatArray(3)
+        android.graphics.Color.colorToHSV(accent.toArgb(), hsv)
+        hsv[0] = (hsv[0] + 40f) % 360f
+        hsv[2] = (hsv[2] * 1.1f).coerceAtMost(1f)
+        Color(android.graphics.Color.HSVToColor(hsv))
+    }
+    Canvas(Modifier.fillMaxSize()) {
+        val r = holeDp.dp.toPx() / 2f + 3.5.dp.toPx()
+        val c = Offset(size.width / 2f, size.height / 2f)
+        val w = 2.4.dp.toPx()
+        val tl = Offset(c.x - r, c.y - r)
+        val sz = Size(r * 2, r * 2)
+        drawArc(accent.copy(alpha = 0.16f), 0f, 360f, false, tl, sz, style = Stroke(w))
+        if (frac > 0f) {
+            rotate(-90f, c) {
+                drawArc(
+                    Brush.sweepGradient(
+                        0f to second.copy(alpha = 0.25f),
+                        (frac * 0.6f) to second,
+                        frac to accent,
+                        center = c,
+                    ),
+                    0f, 360f * frac, false, tl, sz, style = Stroke(w, cap = StrokeCap.Round),
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun CompactContent(a: IslandActivity, accent: Color, s: Prefs) {
+    if (a.kind == Kind.MEDIA) CameraRing(a, accent)
     if (a.kind == Kind.TIMER && !isStaticTimer(a)) {
         // timer in the pill: time left on the left, the draining ring on the right
         val now = rememberNow(!a.timerPaused)

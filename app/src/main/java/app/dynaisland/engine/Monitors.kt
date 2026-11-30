@@ -76,7 +76,7 @@ object Monitors {
                     if (p.chargingEnabled && p.chargingMode == "KEEP" && Island.get("charging") != null) charging(c, i, fresh = false)
                 }
                 Intent.ACTION_BATTERY_LOW -> if (p.lowBatteryEnabled) {
-                    Island.post(sys("lowbat", "🪫", "Battery low", "Plug in soon", 0xFFFF453A, 6000))
+                    Island.post(sys("lowbat", "🪫", "Battery low", "Plug in", 0xFFFF453A, 6000))
                 }
 
                 AudioManager.RINGER_MODE_CHANGED_ACTION -> {
