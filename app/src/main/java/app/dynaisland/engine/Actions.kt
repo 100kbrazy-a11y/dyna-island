@@ -13,6 +13,7 @@ import app.dynaisland.MainActivity
 import app.dynaisland.data.ActionType
 import app.dynaisland.data.ControlItem
 import app.dynaisland.data.IslandActivity
+import app.dynaisland.data.Kind
 import app.dynaisland.service.IslandAccessibilityService
 
 /** Runs gestures and custom controls. Works for the real island and for the in-app preview. */
@@ -32,8 +33,8 @@ object Actions {
             }
             ActionType.NEXT_ACTIVITY -> Island.cycle(st, 1)
             ActionType.PREV_ACTIVITY -> Island.cycle(st, -1)
-            ActionType.SMART_NEXT -> if (a?.kind == app.dynaisland.data.Kind.MEDIA) { if (!preview) MediaWatcher.next() } else Island.cycle(st, 1)
-            ActionType.SMART_PREV -> if (a?.kind == app.dynaisland.data.Kind.MEDIA) { if (!preview) MediaWatcher.previous() } else Island.cycle(st, -1)
+            ActionType.SMART_NEXT -> if (a?.kind == Kind.MEDIA) { if (!preview) MediaWatcher.next() } else Island.cycle(st, 1)
+            ActionType.SMART_PREV -> if (a?.kind == Kind.MEDIA) { if (!preview) MediaWatcher.previous() } else Island.cycle(st, -1)
             ActionType.OPEN_ACTIVITY_APP -> {
                 val cur = a ?: st.ordered().firstOrNull()
                 if (cur != null && !preview) openActivityApp(app, cur)

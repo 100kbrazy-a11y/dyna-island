@@ -305,7 +305,7 @@ class Pen(private val ds: DrawScope, private val u: Float, private val col: Colo
                 ring(12, 9, 1.8); poly(8.2, 11.5, 5, 15.5, 8.4, 15.2); poly(15.8, 11.5, 19, 15.5, 15.6, 15.2)
                 poly(10.3, 17.2, 12, 21.4, 13.7, 17.2)
             }
-            Ic.LINK -> rotate(-45f, Offset(12 * u, 12 * u)) {
+            Ic.LINK -> ds.rotate(-45f, Offset(12 * u, 12 * u)) {
                 box(2.5, 8.7, 13, 15.3, 3.3); box(11, 8.7, 21.5, 15.3, 3.3)
             }
             Ic.CHAT -> { box(3.8, 4.5, 20.2, 16.5, 4.5); poly(8.5, 16.3, 7, 20.5, 12.3, 16.3) }
@@ -389,7 +389,7 @@ class Pen(private val ds: DrawScope, private val u: Float, private val col: Colo
                 box(9.8, 3.2, 14.2, 13, 2.2)
                 path { m(9.8, 9.4); l(7.6, 9.4); c(6.3, 9.4, 5.6, 10.7, 6.2, 11.8); l(8.4, 16.2); c(9.3, 18.6, 10.6, 20.8, 13.4, 20.8); l(15, 20.8); c(17.8, 20.8, 18.8, 18.8, 18.8, 16.6); l(18.8, 12.6); c(18.8, 11, 17.8, 10.4, 16.6, 10.4); l(14.2, 10.4) }
             }
-            Ic.TOUCH_DOWN -> rotate(180f, Offset(12 * u, 12 * u)) { draw(Ic.TOUCH) }
+            Ic.TOUCH_DOWN -> ds.rotate(180f, Offset(12 * u, 12 * u)) { draw(Ic.TOUCH) }
             Ic.RULER -> {
                 box(3, 8, 21, 16, 2.2); ln(7.5, 8, 7.5, 11.6); ln(12, 8, 12, 13); ln(16.5, 8, 16.5, 11.6)
             }
@@ -410,6 +410,7 @@ class Pen(private val ds: DrawScope, private val u: Float, private val col: Colo
                 ln(18.6, 9, 20.6, 8); ln(18.6, 12, 21, 12); ln(18.6, 15, 20.6, 16); ln(8, 14.4, 9, 19.4)
             }
             Ic.ISLAND -> { box(2.8, 8.6, 21.2, 15.4, 3.4); dot(12, 12, 1.7) }
+            Ic.WINDOW -> { box(4, 4.5, 20, 19.5, 3); ln(4, 9.5, 20, 9.5) }
         }
     }
 
