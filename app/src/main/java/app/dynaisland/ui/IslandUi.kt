@@ -173,8 +173,53 @@ private fun IslandContent(state: IslandState, host: IslandHost, preview: Boolean
         else -> Mode.COMPACT
     }
     val merged = mode == Mode.COMPACT && mediaAct != null && timerAct != null
-    if (primary == null && !state.expanded && s.idleMode == "HIDDEN" && !preview) {
-        SideEffect { host.fit(1, 1) }
+    val pillTop = if (preview) 0f else Env.pillTopDp / scale
+
+    // Hidden-when-idle: the camera hole stays tappable. A tap brings the pill back for a few seconds, a swipe down opens it.
+    var revealed by remember { mutableStateOf(false) }
+    LaunchedEffect(revealed, state.lastInteraction) {
+        if (revealed) {
+            delay(4000)
+            revealed = false
+        }
+    }
+    if (primary == null && !state.expanded && s.idleMode == "HIDDEN" && !preview && !revealed) {
+        val dn0 = LocalDensity.current
+        val zoneW = 84f
+        val zoneH = pillTop + 46f
+        LaunchedEffect(Unit) {
+            host.reserve(with(dn0) { (zoneW + 12f).dp.roundToPx() }, with(dn0) { (zoneH + 6f).dp.roundToPx() })
+        }
+        SideEffect { host.fit(with(dn0) { (zoneW + 12f).dp.roundToPx() }, with(dn0) { (zoneH + 6f).dp.roundToPx() }) }
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            Box(
+                Modifier.size(zoneW.dp, zoneH.dp)
+                    .pointerInput(Unit) {
+                        detectTapGestures(onTap = {
+                            Island.touch(state)
+                            revealed = true
+                        })
+                    }
+                    .pointerInput(Unit) {
+                        var dy = 0f
+                        var fired = false
+                        detectDragGestures(
+                            onDragStart = { dy = 0f; fired = false },
+                            onDragEnd = {},
+                            onDragCancel = {},
+                            onDrag = { change, amount ->
+                                change.consume()
+                                dy += amount.y
+                                if (!fired && dy > 12.dp.toPx()) {
+                                    fired = true
+                                    Island.setExpanded(state, true)
+                                    Island.touch(state)
+                                }
+                            },
+                        )
+                    },
+            )
+        }
         return
     }
 
@@ -284,8 +329,8 @@ private fun IslandContent(state: IslandState, host: IslandHost, preview: Boolean
     val dn = LocalDensity.current
     if (!preview) {
         LaunchedEffect(mode, wTarget, showBubble, hTarget) {
-            val w = with(dn) { (wTarget + (if (showBubble) idleH + 6f else 0f) + 16f).dp.roundToPx() }
-            val h = with(dn) { (if (mode == Mode.EXPANDED) 440f else maxOf(hTarget, 72f) + 10f).dp.roundToPx() }
+            val w = with(dn) { (wTarget + (if (showBubble) idleH + 6f else 0f) + 40f).dp.roundToPx() }
+            val h = with(dn) { (pillTop + (if (mode == Mode.EXPANDED) 440f else maxOf(hTarget, 40f) + 30f)).dp.roundToPx() }
             host.reserve(w, h)
         }
     }
@@ -300,6 +345,15 @@ private fun IslandContent(state: IslandState, host: IslandHost, preview: Boolean
         Box(
             Modifier
                 .then(gestureMod)
+                .padding(
+                    start = if (mode == Mode.EXPANDED) 0.dp else 12.dp,
+                    end = if (mode == Mode.EXPANDED) 0.dp else 12.dp,
+                    bottom = if (mode == Mode.EXPANDED) 0.dp else 12.dp,
+                ),
+        ) {
+        Box(
+            Modifier
+                .padding(top = pillTop.dp)
                 .clip(shape)
                 .background(bg)
                 .then(borderMod)
@@ -333,7 +387,8 @@ private fun IslandContent(state: IslandState, host: IslandHost, preview: Boolean
                 }
             }
         }
-        Box(Modifier.width(bubbleExtra).height(idleH.dp)) {
+        }
+        Box(Modifier.width(bubbleExtra).padding(top = pillTop.dp).height(idleH.dp)) {
             val second = ordered.getOrNull(1)
             if (showBubble && second != null) {
                 Box(

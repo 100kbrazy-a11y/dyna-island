@@ -219,7 +219,8 @@ class OverlayHost(private val ctx: Context, private val windowType: Int) {
         y += (s.offsetY * density).toInt()
         if (scale <= 0f) return
         p.x = x
-        p.y = y
+        p.y = 0 // the window starts at the very top edge, so swipes that begin above the pill still reach the island
+        Env.pillTopDp = y / density
         try { wm.updateViewLayout(v, p) } catch (_: Throwable) {}
     }
 }

@@ -18,5 +18,8 @@ object Env {
     var cutoutHdp by mutableFloatStateOf(0f)
     var screenWdp by mutableFloatStateOf(400f)
 
+    /** Distance from the top of the screen to the top of the pill, in dp. The overlay window itself starts at y = 0. */
+    var pillTopDp by mutableFloatStateOf(4f)
+
     var homePackages: Set<String> = emptySet()
 }

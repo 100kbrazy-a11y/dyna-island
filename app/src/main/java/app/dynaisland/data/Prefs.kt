@@ -223,11 +223,12 @@ class Prefs(ctx: Context) {
 
     /** 0.1.1: the first version sized the island from the camera cut-out box, which was far too big. Reset those values once. */
     fun migrate() {
-        if (schema >= 4) return
+        if (schema >= 5) return
         if (schema >= 2) {
             hidePopups = true
             gLong = "NONE"; iLong = "NONE"; gSwipeL = "SMART_NEXT"; gSwipeR = "SMART_PREV"
-            schema = 4
+            iSwipeDown = "EXPAND"; gSwipeDown = "EXPAND"
+            schema = 5
             return
         }
         sp.edit()
@@ -239,6 +240,6 @@ class Prefs(ctx: Context) {
         damping = 0.8f; stiffness = 700f; showOngoing = true
         iDouble = "NOTIFICATIONS"; iLong = "EXPAND"; iSwipeDown = "EXPAND"
         hidePopups = true
-        schema = 4
+        schema = 5
     }
 }
