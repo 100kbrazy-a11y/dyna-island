@@ -188,7 +188,9 @@ object MediaWatcher {
             accent = prefs.rule(best.packageName).accent.takeIf { it != 0 } ?: colorOf(art),
             media = data,
             boost = if (trusted) 6 else 0,
-            expiresAt = if (playing) 0L else now + prefs.keepPausedSec * 1000L,
+            // paused music stays until the player closes its session (app swiped away / notification gone);
+            // the slider at its maximum means exactly that
+            expiresAt = if (playing || prefs.keepPausedSec >= 300) 0L else now + prefs.keepPausedSec * 1000L,
         )
         // Track changes just update the pill in place; no peek, no re-animation.
         Island.post(act, spotlight = false)

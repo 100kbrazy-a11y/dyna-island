@@ -112,7 +112,7 @@ class Prefs(ctx: Context) {
     var timerSound: Boolean by p("timerSound", true)
     var notifPrivacy: String by p("notifPrivacy", "SHOW") // SHOW | HIDE_TEXT
     var maxActivities: Int by p("maxActivities", 4)
-    var keepPausedSec: Int by p("keepPausedSec", 45)
+    var keepPausedSec: Int by p("keepPausedSec", 300)
 
     // ---- visibility
     var hideLandscape: Boolean by p("hideLandscape", true)
@@ -232,6 +232,10 @@ class Prefs(ctx: Context) {
             bgColor = 0xFF000000.toInt(); bgAlpha = 100; borderMode = "NONE"
             controls = controls.split("\n").filter { it.isNotBlank() && !it.startsWith("SCREENSHOT") }.joinToString("\n")
             schema = 7
+        }
+        if (schema < 8) {
+            keepPausedSec = 300 // paused music stays until the app closes
+            schema = 8
         }
     }
 

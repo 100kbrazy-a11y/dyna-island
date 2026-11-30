@@ -350,7 +350,7 @@ fun ActivitiesScreen(back: () -> Unit) {
             SwitchRow("Use my Clock app for timers", "Exact even with the screen off. Off = Dyna Island's own timers.", "⏰", s.useClockApp) { s.useClockApp = it }; Divider()
             SwitchRow("Timer sound", "Chime when a built-in timer ends", "⏰", s.timerSound) { s.timerSound = it }; Divider()
             IntSlider("At most this many at once", s.maxActivities, 1, 6) { s.maxActivities = it }; Divider()
-            IntSlider("Keep paused music", s.keepPausedSec, 0, 300, " s", "How long paused music stays in the island") { s.keepPausedSec = it }
+            SliderRow("Keep paused music", s.keepPausedSec.toFloat(), 0f..300f, if (s.keepPausedSec >= 300) "Until the app closes" else "${s.keepPausedSec} s", "How long paused music stays in the island") { s.keepPausedSec = it.toInt() }
         }
     }
 }

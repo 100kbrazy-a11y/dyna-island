@@ -86,7 +86,10 @@ object Actions {
                 if (Build.VERSION.SDK_INT >= 28) a11y(ctx, AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT)
                 else toast(ctx, "Screenshot needs Android 9 or newer")
             ActionType.LOCK_SCREEN ->
-                if (Build.VERSION.SDK_INT >= 28) a11y(ctx, AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN)
+                if (Build.VERSION.SDK_INT >= 28) {
+                    Island.setExpanded(false)
+                    a11y(ctx, AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN)
+                }
                 else toast(ctx, "Lock screen needs Android 9 or newer")
             ActionType.BACK -> a11y(ctx, AccessibilityService.GLOBAL_ACTION_BACK)
             ActionType.HOME -> a11y(ctx, AccessibilityService.GLOBAL_ACTION_HOME)

@@ -64,7 +64,11 @@ object Monitors {
             val p = DynaApp.prefs
             if (!p.enabled) return
             when (i.action) {
-                Intent.ACTION_SCREEN_ON, Intent.ACTION_SCREEN_OFF, Intent.ACTION_USER_PRESENT -> updateKeyguard(c)
+                Intent.ACTION_SCREEN_ON, Intent.ACTION_SCREEN_OFF, Intent.ACTION_USER_PRESENT -> {
+                    // locking the phone always closes the island, so it's tidy when you turn it back on
+                    if (i.action == Intent.ACTION_SCREEN_OFF) Island.setExpanded(false)
+                    updateKeyguard(c)
+                }
 
                 Intent.ACTION_POWER_CONNECTED -> if (p.chargingEnabled) charging(c, i, fresh = true)
                 Intent.ACTION_POWER_DISCONNECTED -> Island.remove("charging")

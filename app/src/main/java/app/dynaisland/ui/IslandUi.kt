@@ -43,6 +43,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import kotlin.math.roundToInt
+import app.dynaisland.engine.Torch
 import app.dynaisland.engine.Haptics
 import app.dynaisland.engine.AudioViz
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -986,6 +988,7 @@ private fun ExpandedCard(a: IslandActivity, accent: Color, preview: Boolean, hos
         Kind.CALL -> CallCard(a, accent)
         Kind.TIMER -> TimerCard(a, accent)
         Kind.CHARGING -> ChargingCard(a, accent)
+        Kind.FLASH -> FlashCard(state)
         else -> GenericCard(a, accent, host, state)
     }
 }
@@ -1120,6 +1123,79 @@ private fun TimerCard(a: IslandActivity, accent: Color) {
             }
         }
         if (a.actions.isNotEmpty()) ActionRow(a.actions)
+    }
+}
+
+// ---- flashlight: drag the beam to change the strength, like the Pixel's own flashlight panel
+@Composable
+private fun FlashCard(state: IslandState) {
+    val ctx = LocalContext.current
+    val view = LocalView.current
+    val warm = Color(0xFFFFC9A8)
+    val max = Torch.max
+    val frac = if (Torch.adjustable) Torch.level.toFloat() / max else 1f
+    val shown by animateFloatAsState(frac, spring(dampingRatio = 0.9f, stiffness = 900f), label = "flash")
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+        Box(
+            Modifier
+                .width(84.dp)
+                .height(150.dp)
+                .pointerInput(Torch.adjustable) {
+                    if (!Torch.adjustable) return@pointerInput
+                    var last = -1
+                    fun at(y: Float) {
+                        val f = (1f - (y / size.height)).coerceIn(0f, 1f)
+                        val lv = (1 + (f * (max - 1)).roundToInt()).coerceIn(1, max)
+                        if (lv != last) { last = lv; Torch.setLevel(ctx, lv); Haptics.tick(view) }
+                        Island.touch(state)
+                    }
+                    detectVerticalDragGestures(
+                        onDragStart = { at(it.y) },
+                        onVerticalDrag = { ch, _ -> ch.consume(); at(ch.position.y) },
+                    )
+                },
+            contentAlignment = Alignment.BottomCenter,
+        ) {
+            Canvas(Modifier.fillMaxSize()) {
+                val w = size.width
+                val h = size.height
+                val bodyTop = h - 34.dp.toPx()
+                // the beam: a soft cone whose height and glow follow the strength
+                val top = bodyTop - (bodyTop - 4.dp.toPx()) * (0.15f + 0.85f * shown)
+                val beam = Path().apply {
+                    moveTo(w * 0.5f - 10.dp.toPx(), bodyTop - 4.dp.toPx())
+                    lineTo(w * 0.5f + 10.dp.toPx(), bodyTop - 4.dp.toPx())
+                    lineTo(w * 0.5f + w * 0.42f * (0.5f + 0.5f * shown), top)
+                    lineTo(w * 0.5f - w * 0.42f * (0.5f + 0.5f * shown), top)
+                    close()
+                }
+                drawPath(
+                    beam,
+                    Brush.verticalGradient(
+                        listOf(warm.copy(alpha = 0f), warm.copy(alpha = 0.35f + 0.6f * shown)),
+                        startY = top, endY = bodyTop,
+                    ),
+                )
+            }
+            Box(Modifier.padding(bottom = 2.dp)) { Ico(Ic.TORCH, warm, 30.dp, 2f) }
+        }
+        Column(Modifier.weight(1f)) {
+            T("Flashlight", 18, Color.White, FontWeight.Bold)
+            T(if (Torch.adjustable) "Strength ${(frac * 100).roundToInt()}%" else "On", 14, SOFT)
+            Spacer(Modifier.height(16.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(
+                    Modifier.height(40.dp).clip(RoundedCornerShape(20.dp)).border(1.5.dp, warm, RoundedCornerShape(20.dp))
+                        .tap { Torch.set(ctx, false) }.padding(horizontal = 16.dp),
+                    contentAlignment = Alignment.Center,
+                ) { T("Turn off", 14, warm, FontWeight.SemiBold) }
+                Box(
+                    Modifier.height(40.dp).clip(RoundedCornerShape(20.dp)).background(warm)
+                        .tap { Island.setExpanded(state, false) }.padding(horizontal = 18.dp),
+                    contentAlignment = Alignment.Center,
+                ) { T("Done", 14, Color(0xFF3A1D0A), FontWeight.SemiBold) }
+            }
+        }
     }
 }
 
