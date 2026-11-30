@@ -1,6 +1,8 @@
 package app.dynaisland.engine
 
 import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.os.Handler
@@ -13,7 +15,8 @@ import app.dynaisland.data.Tone
 
 /** Flashlight control + live "flashlight is on" activity. */
 object Torch {
-    @Volatile var on = false
+    /** Compose state so the flashlight control can light up while it is on. */
+    var on by androidx.compose.runtime.mutableStateOf(false)
     private var cameraId: String? = null
     private var registered = false
 

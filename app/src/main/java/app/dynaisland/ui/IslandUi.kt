@@ -43,6 +43,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import app.dynaisland.engine.Haptics
+import app.dynaisland.engine.AudioViz
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.foundation.layout.offset
@@ -143,6 +152,8 @@ private val CHIP = Color(0x26FFFFFF)
 
 fun accentOf(a: IslandActivity?, s: Prefs): Color {
     // Follow the phone's Material You colours, except for urgent things (ringing alarms, calls) that keep their own colour
+    // music always takes its album-art colour
+    if (a != null && a.kind == Kind.MEDIA && a.accent != 0 && s.accentMode != "FIXED") return Color(a.accent)
     val sys = if (s.systemColors) Env.systemAccent() else null
     if (sys != null && (a == null || !a.alert)) return sys
     if (a == null || s.accentMode == "FIXED") return Color(s.accent)
@@ -188,8 +199,17 @@ private fun Mode.rank() = when (this) { Mode.IDLE -> 0; Mode.COMPACT -> 1; Mode.
 private fun IslandContent(state: IslandState, host: IslandHost, preview: Boolean, scale: Float, maxWidthDp: Float?) {
     val s = DynaApp.prefs
     val ctx = LocalContext.current
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val view = LocalView.current
     val dn = LocalDensity.current
+
+    // a firm tick when the island opens, a light one when it closes, however it happened
+    var wasOpen by remember { mutableStateOf(state.expanded) }
+    LaunchedEffect(state.expanded) {
+        if (state.expanded != wasOpen) {
+            if (state.expanded) Haptics.open(view) else Haptics.close(view)
+            wasOpen = state.expanded
+        }
+    }
 
     val ordered = state.ordered()
     val primary = ordered.firstOrNull()
@@ -257,12 +277,12 @@ private fun IslandContent(state: IslandState, host: IslandHost, preview: Boolean
                         var fired = false
                         detectDragGestures(
                             onDragStart = { dy = 0f; fired = false },
-                            onDragEnd = {},
+                            onDragEnd = { if (!fired && dy > 4.dp.toPx()) { fired = true; Island.setExpanded(state, true) } },
                             onDragCancel = {},
                             onDrag = { change, amount ->
                                 change.consume()
                                 dy += amount.y
-                                if (!fired && dy > 12.dp.toPx()) {
+                                if (!fired && dy > 7.dp.toPx()) {
                                     fired = true
                                     Island.setExpanded(state, true)
                                     Island.touch(state)
@@ -339,11 +359,9 @@ private fun IslandContent(state: IslandState, host: IslandHost, preview: Boolean
             }
         }
         val action = s.gesture(raw)
-        if (action.type != ActionType.NONE) {
-            haptic.performHapticFeedback(
-                if (g == Gest.LONG) androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress
-                else androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove,
-            )
+        // opening/closing has its own haptic (below); everything else gets a click
+        if (action.type != ActionType.NONE && action.type != ActionType.EXPAND && action.type != ActionType.COLLAPSE) {
+            if (g == Gest.LONG) Haptics.heavy(view) else Haptics.click(view)
         }
         Actions.run(ctx, action, if (merged) mediaAct else primary, state, preview)
     }
@@ -352,62 +370,68 @@ private fun IslandContent(state: IslandState, host: IslandHost, preview: Boolean
     val doubleLambda: (Offset) -> Unit = { onGesture(Gest.DOUBLE) }
     val longLambda: (Offset) -> Unit = { onGesture(Gest.LONG) }
     val expanded = mode == Mode.EXPANDED
-    val gestureMod = if (expanded) {
-        // swipe up anywhere on the open island closes it
-        Modifier.pointerInput(Unit) {
-            var total = 0f
-            val need = 24.dp.toPx()
-            detectVerticalDragGestures(
-                onDragStart = { total = 0f },
-                onDragEnd = { total = 0f },
-                onDragCancel = { total = 0f },
-                onVerticalDrag = { change, dy ->
-                    total += dy
-                    if (total < -need) {
-                        change.consume()
-                        total = 0f
-                        Island.setExpanded(state, false)
-                    }
-                },
-            )
-        }
-    } else {
-        Modifier
-            .pointerInput(hasDouble, hasLong) {
-                detectTapGestures(
-                    onTap = { onGesture(Gest.TAP) },
-                    onDoubleTap = if (hasDouble) doubleLambda else null,
-                    onLongPress = if (hasLong) longLambda else null,
-                )
-            }
-            .pointerInput(Unit) {
-                var dx = 0f
-                var dy = 0f
-                var fired = false
-                val pull = 10.dp.toPx()
-                val flick = 22.dp.toPx()
-                detectDragGestures(
-                    onDragStart = { dx = 0f; dy = 0f; fired = false },
-                    onDragEnd = {
-                        if (!fired && maxOf(kotlin.math.abs(dx), kotlin.math.abs(dy)) >= flick) {
-                            if (kotlin.math.abs(dx) > kotlin.math.abs(dy)) onGesture(if (dx < 0) Gest.LEFT else Gest.RIGHT)
-                            else onGesture(if (dy > 0) Gest.DOWN else Gest.UP)
-                        }
-                    },
-                    onDragCancel = {},
-                    onDrag = { change, amount ->
-                        change.consume()
-                        dx += amount.x
-                        dy += amount.y
-                        // pulling down opens right away, no need to lift your finger
-                        if (!fired && dy > pull && dy > kotlin.math.abs(dx) * 1.2f) {
-                            fired = true
-                            onGesture(Gest.DOWN)
-                        }
-                    },
-                )
-            }
+    val modeNow by rememberUpdatedState(mode)
+    val tapMod = if (expanded) Modifier else Modifier.pointerInput(hasDouble, hasLong) {
+        detectTapGestures(
+            onTap = { onGesture(Gest.TAP) },
+            onDoubleTap = if (hasDouble) doubleLambda else null,
+            onLongPress = if (hasLong) longLambda else null,
+        )
     }
+    // One gesture = at most one action. Opening reacts as soon as the finger moves down (slow or fast);
+    // once the island has opened or closed, the rest of that same touch is ignored.
+    val swipeMod = Modifier.pointerInput(Unit) {
+        val pull = 7.dp.toPx()
+        val flick = 20.dp.toPx()
+        val closeAt = 22.dp.toPx()
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            val startedOpen = modeNow == Mode.EXPANDED
+            val vt = VelocityTracker()
+            vt.addPosition(down.uptimeMillis, down.position)
+            var dx = 0f
+            var dy = 0f
+            var done = false
+            while (true) {
+                val ev = awaitPointerEvent()
+                val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                vt.addPosition(ch.uptimeMillis, ch.position)
+                if (!ch.pressed) {
+                    if (!done) {
+                        val v = vt.calculateVelocity()
+                        val ax = kotlin.math.abs(dx)
+                        val ay = kotlin.math.abs(dy)
+                        if (!startedOpen) {
+                            if (dy > 3.dp.toPx() && ay > ax && (v.y > 500f || dy > flick)) onGesture(Gest.DOWN)
+                            else if (ax > flick && ax > ay) onGesture(if (dx < 0) Gest.LEFT else Gest.RIGHT)
+                            else if (dy < -flick && ay > ax) onGesture(Gest.UP)
+                        } else if (!ch.isConsumed && dy < -6.dp.toPx() && ay > ax && v.y < -600f) {
+                            Island.setExpanded(state, false)
+                        }
+                    }
+                    break
+                }
+                val d = ch.positionChange()
+                dx += d.x
+                dy += d.y
+                if (done) { ch.consume(); continue }
+                if (!startedOpen) {
+                    if (dy > pull && dy > kotlin.math.abs(dx) * 1.1f) {
+                        done = true
+                        ch.consume()
+                        onGesture(Gest.DOWN)
+                    } else if (kotlin.math.abs(dx) > pull || kotlin.math.abs(dy) > pull) {
+                        ch.consume() // it's a swipe, not a tap
+                    }
+                } else if (!ch.isConsumed && dy < -closeAt && -dy > kotlin.math.abs(dx) * 1.2f) {
+                    done = true
+                    ch.consume()
+                    Island.setExpanded(state, false)
+                }
+            }
+        }
+    }
+    val gestureMod = tapMod.then(swipeMod)
 
     val showBubble = mode == Mode.COMPACT && s.bubble && ordered.size > 1 && !merged
     val bubbleExtra by animateDpAsState(if (showBubble) (idleH + 6f).dp else 0.dp, springDp, label = "bubble")
@@ -487,11 +511,11 @@ private fun IslandContent(state: IslandState, host: IslandHost, preview: Boolean
                             if (a != null) PeekContent(a, accentOf(a, s), s)
                         }
                         Mode.EXPANDED -> Column(Modifier.width(expandedW.dp)) {
-                            // keep the content clear of the camera hole
+                            // the top row sits beside the camera hole: controls left and right of it, content below
                             val camInset = if (preview || Env.cutoutBottomDp <= 0f) 0f
-                            else ((Env.cutoutBottomDp - 8f) - Env.pillTopDp).coerceAtLeast(0f) / scale + 3f
-                            Spacer(Modifier.height(camInset.dp))
-                            ExpandedContent(state, host, preview)
+                            else ((Env.cutoutBottomDp + 4f) - Env.pillTopDp).coerceAtLeast(0f) / scale
+                            val gap = if (preview || Env.cutoutWdp <= 0f) 36f else Env.cutoutWdp / scale + 34f
+                            ExpandedContent(state, host, preview, maxOf(camInset, 40f), gap)
                         }
                     }
                 }
@@ -517,8 +541,13 @@ private fun IslandContent(state: IslandState, host: IslandHost, preview: Boolean
 // ------------------------------------------------------------------ helpers
 
 @Composable
-fun Modifier.tap(onClick: () -> Unit): Modifier =
-    this.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick)
+fun Modifier.tap(onClick: () -> Unit): Modifier {
+    val view = LocalView.current
+    return this.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+        Haptics.click(view)
+        onClick()
+    }
+}
 
 @Composable
 fun T(
@@ -610,18 +639,34 @@ fun Bar(progress: Float, color: Color, modifier: Modifier = Modifier) {
 
 @Composable
 fun Equalizer(playing: Boolean, color: Color) {
+    val ctx = LocalContext.current
+    // real levels from the audio output when allowed, a gentle fake animation otherwise
+    DisposableEffect(playing) {
+        if (playing) AudioViz.acquire(ctx)
+        onDispose { if (playing) AudioViz.release() }
+    }
+    val real = AudioViz.live && playing
     val inf = rememberInfiniteTransition(label = "eq")
-    val a by inf.animateFloat(0.25f, 1f, infiniteRepeatable(tween(420), RepeatMode.Reverse), label = "a")
-    val b by inf.animateFloat(0.3f, 1f, infiniteRepeatable(tween(560), RepeatMode.Reverse), label = "b")
-    val c by inf.animateFloat(0.2f, 1f, infiniteRepeatable(tween(350), RepeatMode.Reverse), label = "c")
+    val f0 by inf.animateFloat(0.25f, 1f, infiniteRepeatable(tween(420), RepeatMode.Reverse), label = "a")
+    val f1 by inf.animateFloat(0.3f, 1f, infiniteRepeatable(tween(560), RepeatMode.Reverse), label = "b")
+    val f2 by inf.animateFloat(0.2f, 1f, infiniteRepeatable(tween(350), RepeatMode.Reverse), label = "c")
+    val f3 by inf.animateFloat(0.3f, 0.9f, infiniteRepeatable(tween(480), RepeatMode.Reverse), label = "d")
+    val bands = AudioViz.bands
+    val sp = spring<Float>(dampingRatio = 0.85f, stiffness = 1400f)
+    val r0 by animateFloatAsState(if (real) bands[0] else 0f, sp, label = "r0")
+    val r1 by animateFloatAsState(if (real) bands[1] else 0f, sp, label = "r1")
+    val r2 by animateFloatAsState(if (real) bands[2] else 0f, sp, label = "r2")
+    val r3 by animateFloatAsState(if (real) bands[3] else 0f, sp, label = "r3")
     Row(Modifier.height(16.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-        for (idx in 0..2) {
+        for (idx in 0..3) {
             // scaled on the GPU layer: animating it never re-measures anything
             Box(
                 Modifier.width(3.dp).fillMaxHeight()
                     .graphicsLayer {
-                        val f = when (idx) { 0 -> a; 1 -> b; else -> c }
-                        scaleY = if (playing) f else 0.25f
+                        val f = if (!playing) 0.18f else if (real) {
+                            0.16f + 0.84f * when (idx) { 0 -> r0; 1 -> r1; 2 -> r2; else -> r3 }
+                        } else when (idx) { 0 -> f0; 1 -> f1; 2 -> f2; else -> f3 }
+                        scaleY = f
                         transformOrigin = TransformOrigin(0.5f, 1f)
                     }
                     .background(color, RoundedCornerShape(2.dp)),
@@ -734,19 +779,21 @@ private fun PeekContent(a: IslandActivity, accent: Color, s: Prefs) {
 // ------------------------------------------------------------------ expanded
 
 @Composable
-private fun ExpandedContent(state: IslandState, host: IslandHost, preview: Boolean) {
+private fun ExpandedContent(state: IslandState, host: IslandHost, preview: Boolean, topH: Float, gap: Float) {
     val s = DynaApp.prefs
     val ctx = LocalContext.current
     // quick system blips (ringer, Bluetooth, DND...) are not worth a page of their own
     val all = state.sorted()
     val list = all.filter { !(it.kind == Kind.SYSTEM && it.expiresAt > 0L && !it.alert) }.ifEmpty { all }
-    if (list.isEmpty()) { QuickPanel(state, preview); return }
+    if (list.isEmpty()) { QuickPanel(state, preview, topH, gap); return }
     val listNow by rememberUpdatedState(list)
+    val view = LocalView.current
     val startIdx = list.indexOfFirst { it.id == (state.selectedId ?: state.spotlightId) }.coerceAtLeast(0)
     val pager = rememberPagerState(initialPage = startIdx) { list.size }
 
     LaunchedEffect(pager) {
         snapshotFlow { pager.settledPage }.collect { i ->
+            if (listNow.getOrNull(i)?.id != state.selectedId && state.selectedId != null) Haptics.tick(view)
             listNow.getOrNull(i)?.let { state.selectedId = it.id }
         }
     }
@@ -762,27 +809,7 @@ private fun ExpandedContent(state: IslandState, host: IslandHost, preview: Boole
     val current = list.getOrNull(pager.currentPage.coerceIn(0, list.size - 1))
 
     Column(Modifier.fillMaxWidth()) {
-        // grabber: tap or swipe up to collapse
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(18.dp)
-                .pointerInput(Unit) {
-                    detectTapGestures { Island.setExpanded(state, false) }
-                }
-                .pointerInput(Unit) {
-                    var dy = 0f
-                    detectDragGestures(
-                        onDragStart = { dy = 0f },
-                        onDragEnd = { if (dy < -20f) Island.setExpanded(state, false) },
-                        onDragCancel = {},
-                        onDrag = { c, d -> c.consume(); dy += d.y },
-                    )
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            Box(Modifier.width(36.dp).height(4.dp).background(Color(0x40FFFFFF), RoundedCornerShape(2.dp)))
-        }
+        TopControls(s.controlItems(), current, run, topH, gap, s.showControlsBar)
 
         HorizontalPager(
             state = pager,
@@ -811,18 +838,13 @@ private fun ExpandedContent(state: IslandState, host: IslandHost, preview: Boole
             }
         }
 
-        val items = s.controlItems()
-        if (s.showControlsBar && items.isNotEmpty()) {
-            ControlsBar(items, current, run)
-        } else {
-            Spacer(Modifier.height(14.dp))
-        }
+        Spacer(Modifier.height(14.dp))
     }
 }
 
 /** What opens when you pull down the idle island: quick timers and your control bar. */
 @Composable
-private fun QuickPanel(state: IslandState, preview: Boolean) {
+private fun QuickPanel(state: IslandState, preview: Boolean, topH: Float, gap: Float) {
     val s = DynaApp.prefs
     val ctx = LocalContext.current
     val run: (ControlItem, IslandActivity?) -> Unit = { item, act ->
@@ -834,20 +856,7 @@ private fun QuickPanel(state: IslandState, preview: Boolean) {
         if (preview) Demo.firePreview(state, "Timer") else TimerEngine.startCountdown(ctx, ms, label)
     }
     Column(Modifier.fillMaxWidth()) {
-        Box(
-            Modifier.fillMaxWidth().height(18.dp)
-                .pointerInput(Unit) { detectTapGestures { Island.setExpanded(state, false) } }
-                .pointerInput(Unit) {
-                    var dy = 0f
-                    detectDragGestures(
-                        onDragStart = { dy = 0f },
-                        onDragEnd = { if (dy < -20f) Island.setExpanded(state, false) },
-                        onDragCancel = {},
-                        onDrag = { c, d -> c.consume(); dy += d.y },
-                    )
-                },
-            contentAlignment = Alignment.Center,
-        ) { Box(Modifier.width(36.dp).height(4.dp).background(Color(0x40FFFFFF), RoundedCornerShape(2.dp))) }
+        TopControls(s.controlItems(), null, run, topH, gap, s.showControlsBar)
         Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
             T("Start a timer", 13, SOFT, FontWeight.SemiBold, modifier = Modifier.weight(1f))
             Box(Modifier.size(32.dp).clip(CircleShape).background(CHIP).tap { run(ControlItem(ActionType.OPEN_SETTINGS), null) }, contentAlignment = Alignment.Center) {
@@ -866,34 +875,52 @@ private fun QuickPanel(state: IslandState, preview: Boolean) {
                 if (preview) Demo.firePreview(state, "Timer") else TimerEngine.startStopwatch(ctx)
             }
         }
-        val items = s.controlItems()
-        if (s.showControlsBar && items.isNotEmpty()) ControlsBar(items, null, run) else Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(4.dp))
+    }
+}
+
+/** The controls row at the top of the open island: plain icons, split around the camera hole. */
+@Composable
+private fun TopControls(
+    items: List<ControlItem>,
+    a: IslandActivity?,
+    run: (ControlItem, IslandActivity?) -> Unit,
+    height: Float,
+    gap: Float,
+    show: Boolean,
+) {
+    val list = if (show) items.take(6) else emptyList()
+    if (list.isEmpty()) { Spacer(Modifier.height(height.dp)); return }
+    val half = (list.size + 1) / 2
+    Row(Modifier.fillMaxWidth().height(height.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceEvenly) {
+            for (it in list.take(half)) ControlIcon(it, a, run)
+        }
+        Spacer(Modifier.width(gap.dp))
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceEvenly) {
+            for (it in list.drop(half)) ControlIcon(it, a, run)
+        }
     }
 }
 
 @Composable
-private fun ControlsBar(items: List<ControlItem>, a: IslandActivity?, run: (ControlItem, IslandActivity?) -> Unit) {
+private fun ControlIcon(it: ControlItem, a: IslandActivity?, run: (ControlItem, IslandActivity?) -> Unit) {
     val ctx = LocalContext.current
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 14.dp).padding(top = 6.dp, bottom = 12.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        for (it in items.take(6)) {
-            Box(
-                Modifier.size(40.dp).clip(CircleShape).background(CHIP).tap { run(it, a) },
-                contentAlignment = Alignment.Center,
-            ) {
-                val icon = if (it.type == ActionType.OPEN_APP && it.param.isNotBlank()) AppInfo.icon(ctx, it.param) else null
-                if (it.type == ActionType.RINGER) {
-                    // shows what the phone is doing right now: sound on, vibrate or silent
-                    val rm = Env.ringerMode
-                    Ico(
-                        when (rm) { 0 -> Ic.BELL_OFF; 1 -> Ic.VIBRATE; else -> Ic.BELL },
-                        if (rm == 1) accentOf(null, DynaApp.prefs) else Color.White, 21.dp, 1.8f,
-                    )
-                } else if (icon != null) Pic(icon, 24.dp, 7.dp) else Glyph(it.type.glyph, Color.White, 20.dp, 1.8f)
+    Box(Modifier.size(40.dp).tap { run(it, a) }, contentAlignment = Alignment.Center) {
+        val icon = if (it.type == ActionType.OPEN_APP && it.param.isNotBlank()) AppInfo.icon(ctx, it.param) else null
+        when {
+            it.type == ActionType.RINGER -> {
+                // shows what the phone is doing right now: sound on, vibrate or silent
+                val rm = Env.ringerMode
+                Ico(
+                    when (rm) { 0 -> Ic.BELL_OFF; 1 -> Ic.VIBRATE; else -> Ic.BELL },
+                    if (rm == 1) accentOf(null, DynaApp.prefs) else Color.White, 22.dp, 1.8f,
+                )
             }
+            it.type == ActionType.FLASHLIGHT && app.dynaisland.engine.Torch.on ->
+                Ico(Ic.TORCH, accentOf(null, DynaApp.prefs), 22.dp, 1.8f)
+            icon != null -> Pic(icon, 22.dp, 6.dp)
+            else -> Glyph(it.type.glyph, Color.White, 22.dp, 1.8f)
         }
     }
 }

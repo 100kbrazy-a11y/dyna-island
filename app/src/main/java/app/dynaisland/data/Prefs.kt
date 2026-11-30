@@ -58,6 +58,7 @@ class Prefs(ctx: Context) {
     var hidePopups: Boolean by p("hidePopups", true)
     var systemColors: Boolean by p("systemColors", true)
     var useClockApp: Boolean by p("useClockApp", true)
+    var realViz: Boolean by p("realViz", true)
     var hideMinutes: Int by p("hideMinutes", 2)
 
     // ---- position & size
@@ -137,7 +138,7 @@ class Prefs(ctx: Context) {
 
     // ---- custom controls
     var showControlsBar: Boolean by p("showControlsBar", true)
-    var controls: String by p("controls", "FLASHLIGHT|\nTIMER_5|\nSCREENSHOT|\nRINGER|\nLOCK_SCREEN|")
+    var controls: String by p("controls", "FLASHLIGHT|\nTIMER_5|\nRINGER|\nLOCK_SCREEN|")
 
     // ---- apps & integrations
     var appRules: String by p("appRules", "")
@@ -185,7 +186,7 @@ class Prefs(ctx: Context) {
                 damping = 0.8f; stiffness = 700f; waveform = true; accentMode = "AUTO"
             }
             "HYPER" -> {
-                bgColor = 0xFF08080C.toInt(); bgAlpha = 97; roundness = 100; borderMode = "GRADIENT"
+                bgColor = 0xFF000000.toInt(); bgAlpha = 100; roundness = 100; borderMode = "NONE"
                 damping = 0.85f; stiffness = 800f; waveform = true; accentMode = "AUTO"
             }
             "MINIMAL" -> {
@@ -225,6 +226,16 @@ class Prefs(ctx: Context) {
 
     /** 0.1.1: the first version sized the island from the camera cut-out box, which was far too big. Reset those values once. */
     fun migrate() {
+        migrateOld()
+        if (schema < 7) {
+            // 0.2.1: pure black so the pill blends into the camera hole; four controls without the screenshot one
+            bgColor = 0xFF000000.toInt(); bgAlpha = 100; borderMode = "NONE"
+            controls = controls.split("\n").filter { it.isNotBlank() && !it.startsWith("SCREENSHOT") }.joinToString("\n")
+            schema = 7
+        }
+    }
+
+    private fun migrateOld() {
         if (schema >= 6) return
         if (schema >= 2) {
             hidePopups = true

@@ -45,6 +45,9 @@ class CanvasHost(private val ctx: Context) {
     private var touchLp: LP? = null
     private var owner: HostLifecycle? = null
     private var focusable = false
+    private var downY = 0f
+    private var maxDy = 0f
+    private var openAtDown = false
 
     private var wanted: android.graphics.Rect? = null
     private var lastApply = 0L
@@ -137,6 +140,15 @@ class CanvasHost(private val ctx: Context) {
             // tapping anywhere else closes the expanded island, like on iPhone
             if (Island.state.expanded && !Island.state.typing) Island.setExpanded(false)
             return
+        }
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> { downY = e.rawY; maxDy = 0f; openAtDown = Island.state.expanded }
+            MotionEvent.ACTION_MOVE -> maxDy = maxOf(maxDy, e.rawY - downY)
+            MotionEvent.ACTION_CANCEL -> {
+                // a quick flick from the top can be taken over by the system mid-gesture; it was still a swipe down
+                val d = ctx.resources.displayMetrics.density
+                if (!openAtDown && !Island.state.expanded && maxDy > 4 * d) Island.setExpanded(true)
+            }
         }
         val c = canvas ?: return
         val copy = MotionEvent.obtain(e)

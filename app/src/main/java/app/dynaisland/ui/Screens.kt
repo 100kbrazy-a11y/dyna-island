@@ -316,6 +316,7 @@ fun ActivitiesScreen(back: () -> Unit) {
     Screen("Live activities", back) {
         Card("Apps & calls") {
             SwitchRow("Music", "Any player: Strata Music, Spotify, YouTube Music…", "🎵", s.mediaEnabled) { s.mediaEnabled = it; app.dynaisland.engine.MediaWatcher.refresh() }; Divider()
+            RealVizRow(); Divider()
             SwitchRow("Calls", "Incoming and ongoing, with answer / decline", "📞", s.callEnabled) { s.callEnabled = it }; Divider()
             SwitchRow("Timers", "Clock app timers and the island's own", "⏱️", s.timerEnabled) { s.timerEnabled = it }; Divider()
             SwitchRow("Navigation", "Turn-by-turn from maps", "🧭", s.navEnabled) { s.navEnabled = it }; Divider()
@@ -660,5 +661,27 @@ fun AboutScreen(back: () -> Unit) {
                 }) { Text("›", color = Muted, fontSize = 22.sp) }
             }
         }
+    }
+}
+
+
+/** Real-time visualizer: reads the sound the phone is playing (Android calls this the microphone permission). */
+@Composable
+private fun RealVizRow() {
+    val s = app.dynaisland.DynaApp.prefs
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var granted by remember { mutableStateOf(app.dynaisland.engine.AudioViz.allowed(ctx)) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        granted = ok
+        if (ok) { s.realViz = true; app.dynaisland.engine.AudioViz.restart(ctx) }
+    }
+    SwitchRow(
+        "Real music visualizer",
+        if (granted) "The bars move with the actual sound, in the album's colour"
+        else "Needs Android's microphone permission to read the sound playing. Nothing is recorded.",
+        "📶", s.realViz && granted,
+    ) { on ->
+        if (on && !granted) ask.launch(android.Manifest.permission.RECORD_AUDIO)
+        else { s.realViz = on; app.dynaisland.engine.AudioViz.restart(ctx) }
     }
 }
