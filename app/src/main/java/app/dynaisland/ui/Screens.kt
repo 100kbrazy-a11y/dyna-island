@@ -283,16 +283,16 @@ fun MotionScreen(back: () -> Unit) {
                 },
             ) {
                 when (it) {
-                    "bouncy" -> { s.damping = 0.55f; s.stiffness = 360f }
-                    "smooth" -> { s.damping = 0.78f; s.stiffness = 280f }
-                    else -> { s.damping = 0.95f; s.stiffness = 800f }
+                    "bouncy" -> { s.damping = 0.62f; s.stiffness = 520f }
+                    "smooth" -> { s.damping = 0.85f; s.stiffness = 450f }
+                    else -> { s.damping = 0.9f; s.stiffness = 900f }
                 }
                 s.preset = "CUSTOM"
             }
             Divider()
             SliderRow("Bounce", s.damping, 0.3f..1f, "%.2f".format(s.damping), "Lower bounces more") { s.damping = it; s.preset = "CUSTOM" }
             Divider()
-            SliderRow("Speed", s.stiffness, 120f..1000f, s.stiffness.toInt().toString()) { s.stiffness = it; s.preset = "CUSTOM" }
+            SliderRow("Speed", s.stiffness, 200f..1500f, s.stiffness.toInt().toString()) { s.stiffness = it; s.preset = "CUSTOM" }
         }
         Card("Timing") {
             IntSlider("Peek time", s.peekSec, 2, 12, " s", "How long a new message stays open") { s.peekSec = it }

@@ -54,16 +54,17 @@ class Prefs(ctx: Context) {
     var haptics: Boolean by p("haptics", true)
     var onboardingDone: Boolean by p("onboardingDone", false)
     var allowExternal: Boolean by p("allowExternal", true)
+    var schema: Int by p("schema", 1)
 
     // ---- position & size
     var autoAlign: Boolean by p("autoAlign", true)
-    var autoSize: Boolean by p("autoSize", true)
+    var autoSize: Boolean by p("autoSize", false)
     var offsetX: Int by p("offsetX", 0)
     var offsetY: Int by p("offsetY", 0)
-    var idleW: Int by p("idleW", 118)
-    var idleH: Int by p("idleH", 34)
-    var compactW: Int by p("compactW", 224)
-    var expandedW: Int by p("expandedW", 364)
+    var idleW: Int by p("idleW", 96)
+    var idleH: Int by p("idleH", 32)
+    var compactW: Int by p("compactW", 186)
+    var expandedW: Int by p("expandedW", 336)
     var scale: Int by p("scale", 100)
     var textScale: Int by p("textScale", 100)
     var idleMode: String by p("idleMode", "MINI") // MINI | HIDDEN
@@ -79,8 +80,8 @@ class Prefs(ctx: Context) {
     var waveform: Boolean by p("waveform", true)
 
     // ---- motion
-    var damping: Float by p("damping", 0.62f)
-    var stiffness: Float by p("stiffness", 380f)
+    var damping: Float by p("damping", 0.8f)
+    var stiffness: Float by p("stiffness", 700f)
     var autoCollapseSec: Int by p("autoCollapseSec", 10)
     var peekSec: Int by p("peekSec", 5)
     var bubble: Boolean by p("bubble", true)
@@ -101,7 +102,7 @@ class Prefs(ctx: Context) {
     var dndEnabled: Boolean by p("dndEnabled", true)
     var flashEnabled: Boolean by p("flashEnabled", true)
     var popSilent: Boolean by p("popSilent", false)
-    var showOngoing: Boolean by p("showOngoing", false)
+    var showOngoing: Boolean by p("showOngoing", true)
     var chargingMode: String by p("chargingMode", "BRIEF") // BRIEF | KEEP
     var timerSound: Boolean by p("timerSound", true)
     var notifPrivacy: String by p("notifPrivacy", "SHOW") // SHOW | HIDE_TEXT
@@ -126,9 +127,9 @@ class Prefs(ctx: Context) {
 
     // ---- gestures (idle pill)
     var iTap: String by p("iTap", "NONE")
-    var iDouble: String by p("iDouble", "NONE")
-    var iLong: String by p("iLong", "OPEN_SETTINGS")
-    var iSwipeDown: String by p("iSwipeDown", "NOTIFICATIONS")
+    var iDouble: String by p("iDouble", "NOTIFICATIONS")
+    var iLong: String by p("iLong", "EXPAND")
+    var iSwipeDown: String by p("iSwipeDown", "EXPAND")
 
     // ---- custom controls
     var showControlsBar: Boolean by p("showControlsBar", true)
@@ -177,15 +178,15 @@ class Prefs(ctx: Context) {
         when (name) {
             "IOS" -> {
                 bgColor = 0xFF000000.toInt(); bgAlpha = 100; roundness = 100; borderMode = "NONE"
-                damping = 0.62f; stiffness = 380f; waveform = true; accentMode = "AUTO"
+                damping = 0.8f; stiffness = 700f; waveform = true; accentMode = "AUTO"
             }
             "HYPER" -> {
                 bgColor = 0xFF08080C.toInt(); bgAlpha = 97; roundness = 100; borderMode = "GRADIENT"
-                damping = 0.72f; stiffness = 520f; waveform = true; accentMode = "AUTO"
+                damping = 0.85f; stiffness = 800f; waveform = true; accentMode = "AUTO"
             }
             "MINIMAL" -> {
                 bgColor = 0xFF000000.toInt(); bgAlpha = 100; roundness = 85; borderMode = "NONE"
-                damping = 0.95f; stiffness = 800f; waveform = false; accentMode = "FIXED"
+                damping = 0.95f; stiffness = 1000f; waveform = false; accentMode = "FIXED"
             }
         }
     }
@@ -217,4 +218,18 @@ class Prefs(ctx: Context) {
     }
 
     fun reset() { sp.edit().clear().apply() }
+
+    /** 0.1.1: the first version sized the island from the camera cut-out box, which was far too big. Reset those values once. */
+    fun migrate() {
+        if (schema >= 2) return
+        sp.edit()
+            .remove("autoSize").remove("idleW").remove("idleH").remove("compactW").remove("expandedW")
+            .remove("damping").remove("stiffness").remove("showOngoing")
+            .remove("iDouble").remove("iLong").remove("iSwipeDown")
+            .apply()
+        autoSize = false; idleW = 96; idleH = 32; compactW = 186; expandedW = 336
+        damping = 0.8f; stiffness = 700f; showOngoing = true
+        iDouble = "NOTIFICATIONS"; iLong = "EXPAND"; iSwipeDown = "EXPAND"
+        schema = 2
+    }
 }

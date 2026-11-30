@@ -19,6 +19,7 @@ import app.dynaisland.data.Tone
 object NotificationMapper {
     class Mapped(val activity: IslandActivity, val spotlight: Boolean)
 
+    private val SYSTEM_PKGS = setOf("android", "com.android.systemui", "com.google.android.gms", "com.android.providers.downloads")
     private val NEGATIVE = listOf("decline", "reject", "hang", "end call", "dismiss", "stop", "cancel", "delete", "ignore", "refus")
     private val POSITIVE = listOf("answer", "accept", "pick", "resume", "start")
 
@@ -109,14 +110,30 @@ object NotificationMapper {
             )
             return Mapped(a, spotlight = incoming && !initial)
         }
-        // ---- timers & stopwatches from clock apps
-        if (chrono && p.timerEnabled && (pkg.contains("clock", true) || cat == Notification.CATEGORY_ALARM || cat == "stopwatch" || cat == "timer")) {
+        // ---- alarms ringing, timers, stopwatches, recordings (anything with a running clock)
+        val isClock = pkg.contains("clock", true)
+        if (p.timerEnabled && isClock && cat == Notification.CATEGORY_ALARM && n.fullScreenIntent != null) {
             val a = base(Kind.TIMER).copy(
-                glyph = "⏱️", countDown = countDown,
+                glyph = "⏰", title = title.ifBlank { "Alarm" }, accent = 0xFFFF453A.toInt(), alert = !initial,
+            )
+            return Mapped(a, spotlight = !initial)
+        }
+        if (p.timerEnabled && chrono) {
+            val glyph = when {
+                pkg.contains("record", true) -> "🎙️"
+                isClock -> "⏱️"
+                else -> "🔴"
+            }
+            val a = base(Kind.TIMER).copy(
+                glyph = glyph, countDown = countDown,
                 timerEnd = if (countDown) n.`when` else 0L,
                 timerStart = if (countDown) 0L else n.`when`,
             )
             return Mapped(a, spotlight = false)
+        }
+        // a paused clock timer has no running clock, so show its text as it is
+        if (p.timerEnabled && isClock && ongoing) {
+            return Mapped(base(Kind.TIMER).copy(glyph = "⏱️"), spotlight = false)
         }
         // ---- downloads / uploads
         if ((max > 0 || indet) && p.progressEnabled) {
@@ -129,8 +146,14 @@ object NotificationMapper {
         if ((cat == "navigation" || (pkg == "com.google.android.apps.maps" && ongoing)) && p.navEnabled) {
             return Mapped(base(Kind.NAV).copy(glyph = "🧭"), spotlight = false)
         }
-        // ---- everything else: ongoing stuff is skipped by default, normal notifications peek
-        if (ongoing && !p.showOngoing) return null
+        // ---- everything else
+        val old = Island.get(id)
+        if (ongoing) {
+            if (!p.showOngoing || pkg in SYSTEM_PKGS) return null
+            if (importanceOf(svc, sbn) < NotificationManager.IMPORTANCE_DEFAULT) return null
+            if (title.isBlank() && text.isBlank()) return null
+            return Mapped(base(Kind.NOTIF), spotlight = !initial && old == null)
+        }
         if (!p.notifEnabled || initial) return null
         if (importanceOf(svc, sbn) <= NotificationManager.IMPORTANCE_LOW && !p.popSilent) return null
         if (title.isBlank() && text.isBlank()) return null
@@ -138,7 +161,6 @@ object NotificationMapper {
         val a = base(Kind.NOTIF).copy(
             text = shown, transient = true, reply = if (p.notifPrivacy == "HIDE_TEXT") null else reply,
         )
-        val old = Island.get(id)
         return Mapped(a, spotlight = old == null || old.text != shown)
     }
 

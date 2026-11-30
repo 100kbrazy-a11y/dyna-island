@@ -18,6 +18,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -88,9 +90,11 @@ import app.dynaisland.data.Prefs
 import app.dynaisland.data.Tone
 import app.dynaisland.engine.Actions
 import app.dynaisland.engine.AppInfo
+import app.dynaisland.engine.Demo
 import app.dynaisland.engine.Env
 import app.dynaisland.engine.Island
 import app.dynaisland.engine.IslandState
+import app.dynaisland.engine.TimerEngine
 import kotlinx.coroutines.delay
 
 interface IslandHost {
@@ -149,12 +153,12 @@ private fun IslandContent(state: IslandState, host: IslandHost, preview: Boolean
     val ordered = state.ordered()
     val primary = ordered.firstOrNull()
     val mode = when {
-        primary == null -> Mode.IDLE
         state.expanded -> Mode.EXPANDED
+        primary == null -> Mode.IDLE
         state.spotlightId != null && primary.id == state.spotlightId -> Mode.PEEK
         else -> Mode.COMPACT
     }
-    if (primary == null && s.idleMode == "HIDDEN" && !preview) return
+    if (primary == null && !state.expanded && s.idleMode == "HIDDEN" && !preview) return
 
     LaunchedEffect(mode) { if (mode != Mode.EXPANDED) host.setFocusable(false) }
 
@@ -164,13 +168,13 @@ private fun IslandContent(state: IslandState, host: IslandHost, preview: Boolean
     val screenMax = (maxWidthDp ?: (Env.screenWdp / scale)) - 12f
     val wTarget = when (mode) {
         Mode.IDLE -> idleW
-        Mode.COMPACT -> maxOf(s.compactW.toFloat(), idleW + 70f)
-        Mode.PEEK -> s.expandedW - 28f
+        Mode.COMPACT -> maxOf(s.compactW.toFloat(), idleW + 66f)
+        Mode.PEEK -> s.expandedW - 24f
         Mode.EXPANDED -> s.expandedW.toFloat()
     }.coerceAtMost(screenMax)
     val hTarget = when (mode) {
         Mode.IDLE, Mode.COMPACT -> idleH
-        Mode.PEEK -> maxOf(idleH + 38f, 66f)
+        Mode.PEEK -> maxOf(idleH + 30f, 62f)
         Mode.EXPANDED -> 0f
     }
     val roundness = s.roundness / 100f
@@ -229,17 +233,28 @@ private fun IslandContent(state: IslandState, host: IslandHost, preview: Boolean
         .pointerInput(Unit) {
             var dx = 0f
             var dy = 0f
-            val threshold = 26.dp.toPx()
+            var fired = false
+            val pull = 12.dp.toPx()
+            val flick = 22.dp.toPx()
             detectDragGestures(
-                onDragStart = { dx = 0f; dy = 0f },
+                onDragStart = { dx = 0f; dy = 0f; fired = false },
                 onDragEnd = {
-                    if (maxOf(kotlin.math.abs(dx), kotlin.math.abs(dy)) >= threshold) {
+                    if (!fired && maxOf(kotlin.math.abs(dx), kotlin.math.abs(dy)) >= flick) {
                         if (kotlin.math.abs(dx) > kotlin.math.abs(dy)) onGesture(if (dx < 0) Gest.LEFT else Gest.RIGHT)
                         else onGesture(if (dy > 0) Gest.DOWN else Gest.UP)
                     }
                 },
                 onDragCancel = {},
-                onDrag = { change, amount -> change.consume(); dx += amount.x; dy += amount.y },
+                onDrag = { change, amount ->
+                    change.consume()
+                    dx += amount.x
+                    dy += amount.y
+                    // pulling down opens right away, no need to lift your finger
+                    if (!fired && dy > pull && dy > kotlin.math.abs(dx) * 1.2f) {
+                        fired = true
+                        onGesture(Gest.DOWN)
+                    }
+                },
             )
         }
 
@@ -267,7 +282,7 @@ private fun IslandContent(state: IslandState, host: IslandHost, preview: Boolean
                 }
         ) {
             val key = if (mode == Mode.EXPANDED) Pair(mode, null as String?) else Pair(mode, primary?.id)
-            Crossfade(targetState = key, animationSpec = tween(160), label = "content") { k ->
+            Crossfade(targetState = key, animationSpec = tween(110), label = "content") { k ->
                 when (k.first) {
                     Mode.IDLE -> Spacer(Modifier.fillMaxSize())
                     Mode.COMPACT -> {
@@ -348,6 +363,9 @@ fun fmtClock(ms: Long, ceil: Boolean): String {
     return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%02d:%02d".format(m, sec)
 }
 
+/** A timer-like notification without a running clock (a paused timer, a ringing alarm). */
+fun isStaticTimer(a: IslandActivity): Boolean = !a.countDown && a.timerStart == 0L && !a.timerPaused
+
 /** Remaining (countdown) or elapsed (stopwatch / call) milliseconds for a timer-like activity. */
 fun timerValue(a: IslandActivity, now: Long): Long = when {
     a.timerPaused -> a.timerFrozenMs
@@ -420,8 +438,8 @@ fun LeadingGlyph(a: IslandActivity, accent: Color, size: Dp = 24.dp) {
 
 @Composable
 private fun CompactContent(a: IslandActivity, accent: Color, s: Prefs) {
-    Row(Modifier.fillMaxSize().padding(horizontal = 11.dp), verticalAlignment = Alignment.CenterVertically) {
-        LeadingGlyph(a, accent, 22.dp)
+    Row(Modifier.fillMaxSize().padding(horizontal = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+        LeadingGlyph(a, accent, 20.dp)
         Spacer(Modifier.weight(1f))
         Trailing(a, accent, s)
     }
@@ -435,10 +453,12 @@ private fun Trailing(a: IslandActivity, accent: Color, s: Prefs) {
             val now = rememberNow(a.timerStart > 0)
             T(if (a.timerStart > 0) fmtClock(now - a.timerStart, false) else "…", 12, accent, FontWeight.SemiBold)
         }
-        Kind.TIMER -> {
+        Kind.TIMER -> if (isStaticTimer(a)) {
+            T(a.text.take(9).ifBlank { a.glyph ?: "⏱️" }, 11, accent, FontWeight.SemiBold)
+        } else {
             val now = rememberNow(!a.timerPaused)
             val v = timerValue(a, now)
-            T(fmtClock(v, a.countDown), 12, accent, FontWeight.SemiBold)
+            T(fmtClock(v, a.countDown), 11, accent, FontWeight.SemiBold)
         }
         Kind.PROGRESS -> Ring(a.progress, accent, 18.dp, 2.5.dp)
         Kind.CHARGING -> T("${(a.progress * 100).toInt()}%", 12, accent, FontWeight.SemiBold)
@@ -477,7 +497,7 @@ private fun ExpandedContent(state: IslandState, host: IslandHost, preview: Boole
     val s = DynaApp.prefs
     val ctx = LocalContext.current
     val list = state.sorted()
-    if (list.isEmpty()) return
+    if (list.isEmpty()) { QuickPanel(state, preview); return }
     val listNow by rememberUpdatedState(list)
     val startIdx = list.indexOfFirst { it.id == (state.selectedId ?: state.spotlightId) }.coerceAtLeast(0)
     val pager = rememberPagerState(initialPage = startIdx) { list.size }
@@ -503,7 +523,7 @@ private fun ExpandedContent(state: IslandState, host: IslandHost, preview: Boole
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(22.dp)
+                .height(18.dp)
                 .pointerInput(Unit) {
                     detectTapGestures { Island.setExpanded(state, false) }
                 }
@@ -556,21 +576,72 @@ private fun ExpandedContent(state: IslandState, host: IslandHost, preview: Boole
     }
 }
 
+/** What opens when you pull down the idle island: quick timers and your control bar. */
+@Composable
+private fun QuickPanel(state: IslandState, preview: Boolean) {
+    val s = DynaApp.prefs
+    val ctx = LocalContext.current
+    val run: (ControlItem, IslandActivity?) -> Unit = { item, act ->
+        Island.touch(state)
+        Actions.run(ctx, item, act, state, preview)
+    }
+    fun start(label: String, ms: Long) {
+        Island.touch(state)
+        if (preview) Demo.firePreview(state, "Timer") else TimerEngine.startCountdown(ctx, ms, label)
+    }
+    Column(Modifier.fillMaxWidth()) {
+        Box(
+            Modifier.fillMaxWidth().height(18.dp)
+                .pointerInput(Unit) { detectTapGestures { Island.setExpanded(state, false) } }
+                .pointerInput(Unit) {
+                    var dy = 0f
+                    detectDragGestures(
+                        onDragStart = { dy = 0f },
+                        onDragEnd = { if (dy < -20f) Island.setExpanded(state, false) },
+                        onDragCancel = {},
+                        onDrag = { c, d -> c.consume(); dy += d.y },
+                    )
+                },
+            contentAlignment = Alignment.Center,
+        ) { Box(Modifier.width(36.dp).height(4.dp).background(Color(0x40FFFFFF), RoundedCornerShape(2.dp))) }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+            T("Start a timer", 13, SOFT, FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Box(Modifier.size(32.dp).clip(CircleShape).background(CHIP).tap { run(ControlItem(ActionType.OPEN_SETTINGS), null) }, contentAlignment = Alignment.Center) {
+                Text("⚙️", fontSize = 15.sp)
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            for ((label, ms) in listOf("1 min" to 60_000L, "5 min" to 300_000L, "10 min" to 600_000L, "15 min" to 900_000L, "30 min" to 1_800_000L, "1 hour" to 3_600_000L)) {
+                ActionChip(label, Tone.NEUTRAL) { start(label, ms) }
+            }
+            ActionChip("Stopwatch", Tone.NEUTRAL) {
+                Island.touch(state)
+                if (preview) Demo.firePreview(state, "Timer") else TimerEngine.startStopwatch(ctx)
+            }
+        }
+        val items = s.controlItems()
+        if (s.showControlsBar && items.isNotEmpty()) ControlsBar(items, null, run) else Spacer(Modifier.height(10.dp))
+    }
+}
+
 @Composable
 private fun ControlsBar(items: List<ControlItem>, a: IslandActivity?, run: (ControlItem, IslandActivity?) -> Unit) {
     val ctx = LocalContext.current
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 14.dp).padding(top = 12.dp, bottom = 14.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 14.dp).padding(top = 6.dp, bottom = 12.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         for (it in items.take(6)) {
             Box(
-                Modifier.size(44.dp).clip(CircleShape).background(CHIP).tap { run(it, a) },
+                Modifier.size(40.dp).clip(CircleShape).background(CHIP).tap { run(it, a) },
                 contentAlignment = Alignment.Center,
             ) {
                 val icon = if (it.type == ActionType.OPEN_APP && it.param.isNotBlank()) AppInfo.icon(ctx, it.param) else null
-                if (icon != null) Pic(icon, 26.dp, 7.dp) else Text(it.type.glyph, fontSize = 19.sp, color = Color.White)
+                if (icon != null) Pic(icon, 24.dp, 7.dp) else Text(it.type.glyph, fontSize = 17.sp, color = Color.White)
             }
         }
     }
@@ -624,11 +695,11 @@ private fun MediaCard(a: IslandActivity, accent: Color) {
 
     Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            if (a.art != null) Pic(a.art, 62.dp, 14.dp) else Box(
-                Modifier.size(62.dp).clip(RoundedCornerShape(14.dp)).background(CHIP), contentAlignment = Alignment.Center
+            if (a.art != null) Pic(a.art, 54.dp, 12.dp) else Box(
+                Modifier.size(54.dp).clip(RoundedCornerShape(14.dp)).background(CHIP), contentAlignment = Alignment.Center
             ) { Text("🎵", fontSize = 26.sp) }
             Column(Modifier.weight(1f)) {
-                T(m.title, 17, Color.White, FontWeight.Bold)
+                T(m.title, 16, Color.White, FontWeight.Bold)
                 T(m.artist, 14, SOFT)
                 if (a.appName.isNotBlank()) T(a.appName, 11, accent.copy(alpha = 0.9f))
             }
@@ -642,14 +713,14 @@ private fun MediaCard(a: IslandActivity, accent: Color) {
             T(if (m.duration > 0) "-" + fmtClock(m.duration - pos, false) else "", 11, SOFT)
         }
         Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(52.dp).tap { tc?.skipToPrevious() }, contentAlignment = Alignment.Center) { MediaIcon(0, Color.White, 28.dp) }
+            Box(Modifier.size(46.dp).tap { tc?.skipToPrevious() }, contentAlignment = Alignment.Center) { MediaIcon(0, Color.White, 24.dp) }
             Box(
-                Modifier.size(58.dp).clip(CircleShape).background(Color.White).tap {
+                Modifier.size(50.dp).clip(CircleShape).background(Color.White).tap {
                     if (m.playing) tc?.pause() else tc?.play()
                 },
                 contentAlignment = Alignment.Center,
-            ) { MediaIcon(if (m.playing) 2 else 1, Color.Black, 26.dp) }
-            Box(Modifier.size(52.dp).tap { tc?.skipToNext() }, contentAlignment = Alignment.Center) { MediaIcon(3, Color.White, 28.dp) }
+            ) { MediaIcon(if (m.playing) 2 else 1, Color.Black, 22.dp) }
+            Box(Modifier.size(46.dp).tap { tc?.skipToNext() }, contentAlignment = Alignment.Center) { MediaIcon(3, Color.White, 24.dp) }
         }
     }
 }
@@ -737,20 +808,22 @@ private fun CallCard(a: IslandActivity, accent: Color) {
 // ---- timers
 @Composable
 private fun TimerCard(a: IslandActivity, accent: Color) {
-    val now = rememberNow(!a.timerPaused, 200)
+    val now = rememberNow(!a.timerPaused && !isStaticTimer(a), 200)
     val v = timerValue(a, now)
+    val static = isStaticTimer(a)
     val done = a.alert
     val frac = if (a.countDown && a.timerTotalMs > 0) (v.toFloat() / a.timerTotalMs).coerceIn(0f, 1f) else -2f
     Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Box(contentAlignment = Alignment.Center) {
-                if (frac >= 0f && !done) Ring(frac, accent, 64.dp, 5.dp) else Box(Modifier.size(64.dp).clip(CircleShape).background(CHIP))
+                if (frac >= 0f && !done) Ring(frac, accent, 56.dp, 5.dp) else Box(Modifier.size(56.dp).clip(CircleShape).background(CHIP))
                 Text(a.glyph ?: "⏱️", fontSize = 22.sp)
             }
             Column(Modifier.weight(1f)) {
                 T(a.title, 14, SOFT)
-                if (done) T(a.text, 28, accent, FontWeight.Bold)
-                else T(fmtClock(v, a.countDown), 34, if (a.timerPaused) SOFT else Color.White, FontWeight.Bold)
+                if (done) T(a.text.ifBlank { a.title }, 26, accent, FontWeight.Bold)
+                else if (static) T(a.text.ifBlank { "Paused" }, 24, Color.White, FontWeight.Bold)
+                else T(fmtClock(v, a.countDown), 32, if (a.timerPaused) SOFT else Color.White, FontWeight.Bold)
             }
         }
         if (a.actions.isNotEmpty()) ActionRow(a.actions)

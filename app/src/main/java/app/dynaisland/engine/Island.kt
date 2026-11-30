@@ -88,10 +88,11 @@ object Island {
     fun remove(id: String) = onMain { removeFrom(state, id) }
 
     fun removeFrom(st: IslandState, id: String) {
+        val existed = st.activities.any { it.id == id }
         st.activities = st.activities.filter { it.id != id }
         if (st.spotlightId == id) { st.spotlightId = null; st.spotlightUntil = 0L }
         if (st.selectedId == id) st.selectedId = null
-        if (st.activities.isEmpty()) st.expanded = false
+        if (existed && st.activities.isEmpty()) st.expanded = false
     }
 
     fun removePrefix(prefix: String) = onMain {
@@ -103,7 +104,7 @@ object Island {
     fun setExpanded(v: Boolean) = onMain { setExpanded(state, v) }
 
     fun setExpanded(st: IslandState, v: Boolean) {
-        st.expanded = v && st.activities.isNotEmpty()
+        st.expanded = v
         st.lastInteraction = System.currentTimeMillis()
         if (!st.expanded) st.typing = false
         scheduleTick()
@@ -174,7 +175,6 @@ object Island {
             if (sec > 0 && !urgent && !st.typing && now - st.lastInteraction > sec * 1000L) {
                 st.expanded = false
             }
-            if (st.activities.isEmpty()) st.expanded = false
         }
     }
 }

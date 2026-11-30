@@ -135,10 +135,8 @@ object MediaWatcher {
             boost = if (trusted) 6 else 0,
             expiresAt = if (playing) 0L else now + prefs.keepPausedSec * 1000L,
         )
-        val old = Island.get("media")
-        val changedTrack = old == null || old.title != title || old.text != artist
-        // A new track nudges the island to peek for a moment; pause/seek updates stay quiet.
-        Island.post(act, spotlight = changedTrack && playing)
+        // Track changes just update the pill in place; no peek, no re-animation.
+        Island.post(act, spotlight = false)
     }
 
     // ---- transport (used by the island UI and gestures)
