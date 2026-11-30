@@ -43,6 +43,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.layout.sizeIn
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.mutableFloatStateOf
 import kotlin.math.roundToInt
 import app.dynaisland.engine.Torch
 import app.dynaisland.engine.Haptics
@@ -254,49 +258,9 @@ private fun IslandContent(state: IslandState, host: IslandHost, preview: Boolean
             }
         }
     }
-    if (primary == null && !state.expanded && s.idleMode == "HIDDEN" && !preview && !revealed) {
-        val zoneW = 84f
-        val zoneH = pillTop + 46f
-        if (!host.canvas) {
-            LaunchedEffect(Unit) {
-                host.reserve(with(dn) { (zoneW + 12f).dp.roundToPx() }, with(dn) { (zoneH + 6f).dp.roundToPx() })
-            }
-            SideEffect { host.fit(with(dn) { (zoneW + 12f).dp.roundToPx() }, with(dn) { (zoneH + 6f).dp.roundToPx() }) }
-        }
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-            Box(
-                Modifier
-                    .offset(x = offX.dp)
-                    .size(zoneW.dp, zoneH.dp)
-                    .onGloballyPositioned { host.setTouchRect(it.boundsInWindow()) }
-                    .pointerInput(Unit) {
-                        detectTapGestures(onTap = {
-                            Island.touch(state)
-                            revealed = true
-                        })
-                    }
-                    .pointerInput(Unit) {
-                        var dy = 0f
-                        var fired = false
-                        detectDragGestures(
-                            onDragStart = { dy = 0f; fired = false },
-                            onDragEnd = { if (!fired && dy > 4.dp.toPx()) { fired = true; Island.setExpanded(state, true) } },
-                            onDragCancel = {},
-                            onDrag = { change, amount ->
-                                change.consume()
-                                dy += amount.y
-                                if (!fired && dy > 7.dp.toPx()) {
-                                    fired = true
-                                    Island.setExpanded(state, true)
-                                    Island.touch(state)
-                                }
-                            },
-                        )
-                    },
-            )
-        }
-        return
-    }
+    // Hidden when idle: the island shrinks into the camera hole (and fades) instead of vanishing, so anything
+    // new grows smoothly out of the camera. A tap brings the pill back for a few seconds, a swipe down opens it.
+    val hiddenIdle = primary == null && !state.expanded && s.idleMode == "HIDDEN" && !preview && !revealed
 
     LaunchedEffect(mode) { if (mode != Mode.EXPANDED) host.setFocusable(false) }
 
@@ -309,21 +273,24 @@ private fun IslandContent(state: IslandState, host: IslandHost, preview: Boolean
     val peekW = (s.expandedW - 24f).coerceAtMost(screenMax)
     val peekH = maxOf(idleH + 30f, 62f)
     val expandedW = s.expandedW.toFloat().coerceAtMost(screenMax)
+    // the "into the camera" size used when hidden
+    val dot = if (Env.cutoutWdp > 0f && !preview) (minOf(Env.cutoutWdp, Env.cutoutHdp) * 0.5f / scale).coerceIn(10f, 24f) else 14f
     val cornerTarget = run {
         val roundness = s.roundness / 100f
         when (mode) {
             Mode.EXPANDED -> 16f + 22f * roundness
             Mode.PEEK -> (peekH / 2f) * (0.3f + 0.7f * roundness)
-            else -> (idleH / 2f) * (0.3f + 0.7f * roundness)
+            else -> if (hiddenIdle) dot / 2f else (idleH / 2f) * (0.3f + 0.7f * roundness)
         }
     }
     val springDp = spring<Dp>(dampingRatio = s.damping, stiffness = s.stiffness)
     val corner by animateDpAsState(cornerTarget.dp, springDp, label = "corner")
     val shape = RoundedCornerShape(corner)
-    val bg = Color(s.bgColor).copy(alpha = s.bgAlpha / 100f)
+    val shownA by animateFloatAsState(if (hiddenIdle) 0f else 1f, tween(if (hiddenIdle) 260 else 140), label = "shown")
+    val bg = Color(s.bgColor).copy(alpha = s.bgAlpha / 100f * shownA)
     val accent = accentOf(primary, s)
 
-    val borderMod = when (s.borderMode) {
+    val borderMod = if (hiddenIdle) Modifier else when (s.borderMode) {
         "ACCENT" -> Modifier.border(1.5.dp, accent.copy(alpha = 0.85f), shape)
         "GRADIENT" -> Modifier.border(
             1.5.dp,
@@ -342,6 +309,11 @@ private fun IslandContent(state: IslandState, host: IslandHost, preview: Boolean
     // ---- gestures on the pill
     val onGesture by rememberUpdatedState<(Gest) -> Unit> { g ->
         Island.touch(state)
+        if (hiddenIdle && g == Gest.TAP) {
+            Haptics.tick(view)
+            revealed = true
+            return@rememberUpdatedState
+        }
         val raw = if (primary == null) {
             when (g) {
                 Gest.TAP -> s.iTap
@@ -381,6 +353,20 @@ private fun IslandContent(state: IslandState, host: IslandHost, preview: Boolean
             onLongPress = if (hasLong) longLambda else null,
         )
     }
+    // Dragging the pill sideways moves it with your finger (with resistance) and it springs back on release,
+    // using the same spring as the rest of the island, so the "animation style" setting shapes the bounce.
+    var dragPx by remember { mutableFloatStateOf(0f) }
+    val scope = rememberCoroutineScope()
+    val maxPull = with(dn) { 34.dp.toPx() }
+    fun rubber(x: Float): Float = kotlin.math.sign(x) * maxPull * (1f - kotlin.math.exp(-kotlin.math.abs(x) / (maxPull * 1.6f)))
+    fun springBack() {
+        val from = dragPx
+        if (from == 0f) return
+        scope.launch {
+            androidx.compose.animation.core.animate(from, 0f, animationSpec = spring(dampingRatio = s.damping, stiffness = s.stiffness * 0.8f)) { v, _ -> dragPx = v }
+        }
+    }
+
     // One gesture = at most one action. Opening reacts as soon as the finger moves down (slow or fast);
     // once the island has opened or closed, the rest of that same touch is ignored.
     val swipeMod = Modifier.pointerInput(Unit) {
@@ -400,6 +386,7 @@ private fun IslandContent(state: IslandState, host: IslandHost, preview: Boolean
                 val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
                 vt.addPosition(ch.uptimeMillis, ch.position)
                 if (!ch.pressed) {
+                    springBack()
                     if (!done) {
                         val v = vt.calculateVelocity()
                         val ax = kotlin.math.abs(dx)
@@ -422,9 +409,11 @@ private fun IslandContent(state: IslandState, host: IslandHost, preview: Boolean
                     if (dy > pull && dy > kotlin.math.abs(dx) * 1.1f) {
                         done = true
                         ch.consume()
+                        springBack()
                         onGesture(Gest.DOWN)
                     } else if (kotlin.math.abs(dx) > pull || kotlin.math.abs(dy) > pull) {
                         ch.consume() // it's a swipe, not a tap
+                        if (kotlin.math.abs(dx) > kotlin.math.abs(dy) && !hiddenIdle) dragPx = rubber(dx)
                     }
                 } else if (!ch.isConsumed && dy < -closeAt && -dy > kotlin.math.abs(dx) * 1.2f) {
                     done = true
@@ -451,10 +440,13 @@ private fun IslandContent(state: IslandState, host: IslandHost, preview: Boolean
 
     val face = when (mode) {
         Mode.EXPANDED -> Face(mode, null)
-        Mode.IDLE -> Face(mode, null)
+        Mode.IDLE -> Face(mode, if (hiddenIdle) "hidden" else null)
         else -> Face(mode, if (merged) "merged" else primary?.id)
     }
-    val slop = if (expanded) 0.dp else 14.dp
+    val slop = if (expanded) 0.dp else if (hiddenIdle) 30.dp else 14.dp
+    // never smaller than the pill around the camera, so a springy shrink can't dip and show the hole
+    val minW = if (hiddenIdle) dot else idleW
+    val minH = if (hiddenIdle) dot else idleH
 
     Box(if (preview) Modifier else Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Row(
@@ -466,11 +458,21 @@ private fun IslandContent(state: IslandState, host: IslandHost, preview: Boolean
         ) {
             Spacer(Modifier.width(bubbleExtra))
             // invisible touch margin around the pill, reaching up to the top edge of the screen
-            Box(Modifier.then(gestureMod).padding(start = slop, end = slop, bottom = slop)) {
+            Box(
+                Modifier
+                    .then(gestureMod)
+                    .padding(start = slop, end = slop, bottom = slop)
+                    .graphicsLayer {
+                        translationX = dragPx
+                        // a little stretch in the direction of the pull
+                        scaleX = 1f + kotlin.math.abs(dragPx) / (maxPull * 14f)
+                    },
+            ) {
                 AnimatedContent(
                     targetState = face,
                     modifier = Modifier
-                        .padding(top = pillTop.dp)
+                        .padding(top = if (hiddenIdle) (pillTop + (idleH - dot) / 2f).coerceAtLeast(0f).dp else pillTop.dp)
+                        .sizeIn(minWidth = minW.dp, minHeight = minH.dp)
                         .clip(shape)
                         .background(bg)
                         .then(borderMod)
@@ -500,7 +502,7 @@ private fun IslandContent(state: IslandState, host: IslandHost, preview: Boolean
                     label = "island",
                 ) { f ->
                     when (f.mode) {
-                        Mode.IDLE -> Spacer(Modifier.size(idleW.dp, idleH.dp))
+                        Mode.IDLE -> if (f.id == "hidden") Spacer(Modifier.size(dot.dp)) else Spacer(Modifier.size(idleW.dp, idleH.dp))
                         Mode.COMPACT -> Box(Modifier.size(compactW.dp, idleH.dp)) {
                             if (f.id == "merged" && mediaAct != null && timerAct != null) {
                                 MergedCompact(mediaAct, timerAct, s)
@@ -513,7 +515,11 @@ private fun IslandContent(state: IslandState, host: IslandHost, preview: Boolean
                             val a = state.activities.firstOrNull { it.id == f.id }
                             if (a != null) PeekContent(a, accentOf(a, s), s)
                         }
-                        Mode.EXPANDED -> Column(Modifier.width(expandedW.dp)) {
+                        Mode.EXPANDED -> Column(
+                            Modifier.width(expandedW.dp).animateContentSize(
+                                spring(dampingRatio = 1f, stiffness = s.stiffness, visibilityThreshold = IntSize.VisibilityThreshold),
+                            ),
+                        ) {
                             // the top row sits beside the camera hole: controls left and right of it, content below
                             val camInset = if (preview || Env.cutoutBottomDp <= 0f) 0f
                             else ((Env.cutoutBottomDp + 4f) - Env.pillTopDp).coerceAtLeast(0f) / scale
