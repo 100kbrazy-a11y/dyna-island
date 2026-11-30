@@ -200,6 +200,8 @@ fun StyleScreen(back: () -> Unit) {
             IntSlider("Roundness", s.roundness, 0, 100, "%", "Lower = squarer corners") { s.roundness = it; s.preset = "CUSTOM" }
         }
         Card("Accent & border") {
+            SwitchRow("Match my phone's colours", "Follows your Material You wallpaper colours. Turn off to pick your own.", "🎨", s.systemColors) { s.systemColors = it }
+            Divider()
             ChoiceRow(
                 "Accent colour", "Auto picks it from album art, the app or the activity.",
                 listOf("AUTO" to "Auto", "FIXED" to "Always the same"), s.accentMode,

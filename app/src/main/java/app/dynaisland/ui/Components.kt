@@ -52,7 +52,9 @@ import app.dynaisland.engine.AppInfo
 val Bg = Color(0xFF000000)
 val CardBg = Color(0xFF151518)
 val Line = Color(0xFF26262B)
-val Blue = Color(0xFF0A84FF)
+/** The app's main colour: the phone's Material You colour when that is on, otherwise iOS blue. */
+val Blue: Color
+    get() = if (app.dynaisland.DynaApp.prefs.systemColors) (app.dynaisland.engine.Env.systemAccent(1, light = false) ?: Color(0xFF0A84FF)) else Color(0xFF0A84FF)
 val Muted = Color(0xFF9A9AA3)
 val Good = Color(0xFF30D158)
 val Warn = Color(0xFFFF9F0A)
@@ -117,7 +119,7 @@ fun Row2(
             Box(
                 Modifier.size(32.dp).clip(RoundedCornerShape(9.dp)).background(Color(0x1FFFFFFF)),
                 contentAlignment = Alignment.Center,
-            ) { Glyph(glyph, Color(app.dynaisland.DynaApp.prefs.accent), 19.dp, 1.8f) }
+            ) { Glyph(glyph, accentOf(null, app.dynaisland.DynaApp.prefs), 19.dp, 1.8f) }
         }
         Column(Modifier.weight(1f)) {
             Text(title, fontSize = 16.sp, color = Color.White)

@@ -12,6 +12,7 @@ class DynaApp : Application() {
     override fun onCreate() {
         super.onCreate()
         prefs = Prefs(this)
+        Env.appCtx = this
         prefs.migrate()
         Island.init(this)
         Env.homePackages = AppInfo.homePackages(this)

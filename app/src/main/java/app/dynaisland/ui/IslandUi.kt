@@ -121,6 +121,9 @@ private val SOFT = Color(0xFFB4B4BC)
 private val CHIP = Color(0x26FFFFFF)
 
 fun accentOf(a: IslandActivity?, s: Prefs): Color {
+    // Follow the phone's Material You colours, except for urgent things (ringing alarms, calls) that keep their own colour
+    val sys = if (s.systemColors) Env.systemAccent() else null
+    if (sys != null && (a == null || !a.alert)) return sys
     if (a == null || s.accentMode == "FIXED") return Color(s.accent)
     return if (a.accent != 0) Color(a.accent) else Color(a.kind.color)
 }
@@ -253,7 +256,13 @@ private fun IslandContent(state: IslandState, host: IslandHost, preview: Boolean
         "ACCENT" -> Modifier.border(1.5.dp, accent.copy(alpha = 0.85f), shape)
         "GRADIENT" -> Modifier.border(
             1.5.dp,
-            Brush.sweepGradient(listOf(accent, Color(0xFFBF5AF2), Color(0xFF0A84FF), accent)),
+            Brush.sweepGradient(
+                if (s.systemColors && Env.systemAccent() != null) {
+                    listOf(accent, Env.systemAccent(3) ?: accent, Env.systemAccent(2) ?: accent, accent)
+                } else {
+                    listOf(accent, Color(0xFFBF5AF2), Color(0xFF0A84FF), accent)
+                },
+            ),
             shape,
         )
         else -> Modifier

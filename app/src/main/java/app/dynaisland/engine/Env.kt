@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
 
 /** Live facts about the device that the island reacts to. All values are Compose state. */
 object Env {
@@ -25,4 +26,21 @@ object Env {
     var pillTopDp by mutableFloatStateOf(4f)
 
     var homePackages: Set<String> = emptySet()
+
+    var appCtx: android.content.Context? = null
+
+    /**
+     * The phone's Material You colour (Android 12+). [n] picks accent 1 (main), 2 (neutral-ish) or 3 (tertiary).
+     * Light tone for the dark island, a mid tone for fills in the settings app. Null on older phones.
+     */
+    fun systemAccent(n: Int = 1, light: Boolean = true): Color? {
+        val c = appCtx ?: return null
+        if (android.os.Build.VERSION.SDK_INT < 31) return null
+        val id = when (n) {
+            2 -> if (light) android.R.color.system_accent2_200 else android.R.color.system_accent2_500
+            3 -> if (light) android.R.color.system_accent3_200 else android.R.color.system_accent3_500
+            else -> if (light) android.R.color.system_accent1_200 else android.R.color.system_accent1_500
+        }
+        return try { Color(c.getColor(id)) } catch (_: Throwable) { null }
+    }
 }
