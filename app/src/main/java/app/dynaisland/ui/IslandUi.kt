@@ -1020,7 +1020,7 @@ private fun MediaCard(a: IslandActivity, accent: Color) {
             Equalizer(m.playing, accent)
         }
         Spacer(Modifier.height(10.dp))
-        SeekBar(frac, accent, m.duration > 0) { f -> tc?.seekTo((f * m.duration).toLong()) }
+        SeekBar(frac, accent, m.duration > 0, m.playing) { f -> tc?.seekTo((f * m.duration).toLong()) }
         Row(Modifier.fillMaxWidth()) {
             T(fmtClock(pos, false), 11, SOFT)
             Spacer(Modifier.weight(1f))
@@ -1039,35 +1039,64 @@ private fun MediaCard(a: IslandActivity, accent: Color) {
     }
 }
 
+/**
+ * Material You seek bar, like the Pixel's media player: the played part is a wave that flows while music
+ * plays and flattens out when paused, then a short upright thumb, then a thin track.
+ */
 @Composable
-private fun SeekBar(frac: Float, accent: Color, enabled: Boolean, onSeek: (Float) -> Unit) {
+private fun SeekBar(frac: Float, accent: Color, enabled: Boolean, playing: Boolean, onSeek: (Float) -> Unit) {
     var drag by remember { mutableStateOf<Float?>(null) }
     val seek by rememberUpdatedState(onSeek)
+    val view = LocalView.current
     val shown = drag ?: frac
+    val inf = rememberInfiniteTransition(label = "wave")
+    val phase by inf.animateFloat(0f, 1f, infiniteRepeatable(tween(1300, easing = LinearEasing), RepeatMode.Restart), label = "phase")
+    val amp by animateFloatAsState(if (playing && drag == null) 1f else 0f, tween(450, easing = FastOutSlowInEasing), label = "amp")
     Box(
         Modifier
             .fillMaxWidth()
-            .height(24.dp)
+            .height(26.dp)
             .pointerInput(enabled) {
-                if (enabled) detectTapGestures { o -> seek((o.x / size.width).coerceIn(0f, 1f)) }
+                if (enabled) detectTapGestures { o -> Haptics.tick(view); seek((o.x / size.width).coerceIn(0f, 1f)) }
             }
             .pointerInput(enabled) {
                 if (enabled) detectHorizontalDragGestures(
                     onDragStart = { o -> drag = (o.x / size.width).coerceIn(0f, 1f) },
-                    onDragEnd = { drag?.let { seek(it) }; drag = null },
+                    onDragEnd = { drag?.let { seek(it) }; drag = null; Haptics.tick(view) },
                     onDragCancel = { drag = null },
                     onHorizontalDrag = { change, _ -> change.consume(); drag = (change.position.x / size.width).coerceIn(0f, 1f) },
                 )
             },
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(Modifier.fillMaxWidth().height(24.dp)) {
-            val h = 5.dp.toPx()
-            val y = (this.size.height - h) / 2
-            val r = CornerRadius(h / 2, h / 2)
-            drawRoundRect(Color(0x33FFFFFF), Offset(0f, y), Size(this.size.width, h), r)
-            drawRoundRect(accent, Offset(0f, y), Size(this.size.width * shown.coerceIn(0f, 1f), h), r)
-            if (drag != null) drawCircle(Color.White, 7.dp.toPx(), Offset(this.size.width * shown, this.size.height / 2))
+        Canvas(Modifier.fillMaxWidth().height(26.dp)) {
+            val w = size.width
+            val cy = size.height / 2
+            val x = w * shown.coerceIn(0f, 1f)
+            val stroke = 3.dp.toPx()
+            val gapPx = 5.dp.toPx()
+            val wave = 3.dp.toPx() * amp
+            val wl = 22.dp.toPx()
+            // played: a flowing sine wave
+            if (x > gapPx) {
+                val p = Path()
+                var px = 0f
+                val end = x - gapPx
+                p.moveTo(0f, cy)
+                while (px <= end) {
+                    val y = cy + wave * kotlin.math.sin(((px / wl) - phase) * 2f * Math.PI.toFloat())
+                    p.lineTo(px, y)
+                    px += 2f
+                }
+                drawPath(p, accent, style = Stroke(stroke, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+            }
+            // remaining: a thin flat track
+            if (x + gapPx < w) {
+                drawLine(Color(0x40FFFFFF), Offset(x + gapPx, cy), Offset(w, cy), 2.dp.toPx(), StrokeCap.Round)
+            }
+            // thumb: a short upright bar
+            val th = if (drag != null) 22.dp.toPx() else 16.dp.toPx()
+            drawLine(accent, Offset(x, cy - th / 2), Offset(x, cy + th / 2), 4.dp.toPx(), StrokeCap.Round)
         }
     }
 }
