@@ -661,21 +661,25 @@ fun Equalizer(playing: Boolean, color: Color) {
     val f2 by inf.animateFloat(0.2f, 1f, infiniteRepeatable(tween(350), RepeatMode.Reverse), label = "c")
     val f3 by inf.animateFloat(0.3f, 0.9f, infiniteRepeatable(tween(480), RepeatMode.Reverse), label = "d")
     val bands = AudioViz.bands
-    val sp = spring<Float>(dampingRatio = 0.7f, stiffness = 2600f)
-    val r0 by animateFloatAsState(if (real) bands[0] else 0f, sp, label = "r0")
-    val r1 by animateFloatAsState(if (real) bands[1] else 0f, sp, label = "r1")
-    val r2 by animateFloatAsState(if (real) bands[2] else 0f, sp, label = "r2")
-    val r3 by animateFloatAsState(if (real) bands[3] else 0f, sp, label = "r3")
+    // every bar goes through a spring, so stopping lets them fall instead of snapping
+    val sp = if (playing) spring<Float>(dampingRatio = 0.7f, stiffness = 2600f) else spring(dampingRatio = 1f, stiffness = 120f)
+    fun target(i: Int): Float = when {
+        !playing -> 0f
+        real -> bands[i]
+        else -> when (i) { 0 -> f0; 1 -> f1; 2 -> f2; else -> f3 }
+    }
+    val r0 by animateFloatAsState(target(0), sp, label = "r0")
+    val r1 by animateFloatAsState(target(1), sp, label = "r1")
+    val r2 by animateFloatAsState(target(2), sp, label = "r2")
+    val r3 by animateFloatAsState(target(3), sp, label = "r3")
     Row(Modifier.height(16.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         for (idx in 0..3) {
             // scaled on the GPU layer: animating it never re-measures anything
             Box(
                 Modifier.width(3.dp).fillMaxHeight()
                     .graphicsLayer {
-                        val f = if (!playing) 0.18f else if (real) {
-                            0.16f + 0.84f * when (idx) { 0 -> r0; 1 -> r1; 2 -> r2; else -> r3 }
-                        } else when (idx) { 0 -> f0; 1 -> f1; 2 -> f2; else -> f3 }
-                        scaleY = f
+                        val v = when (idx) { 0 -> r0; 1 -> r1; 2 -> r2; else -> r3 }
+                        scaleY = 0.16f + 0.84f * v.coerceIn(0f, 1f)
                         transformOrigin = TransformOrigin(0.5f, 1f)
                     }
                     .background(color, RoundedCornerShape(2.dp)),
