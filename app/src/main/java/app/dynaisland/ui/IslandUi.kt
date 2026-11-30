@@ -347,17 +347,9 @@ private fun IslandContent(state: IslandState, host: IslandHost, preview: Boolean
     }
     val hasDouble = if (primary == null) s.gesture(s.iDouble).type != ActionType.NONE else s.gesture(s.gDouble).type != ActionType.NONE
     val hasLong = if (primary == null) s.gesture(s.iLong).type != ActionType.NONE else s.gesture(s.gLong).type != ActionType.NONE
-    val doubleLambda: (Offset) -> Unit = { onGesture(Gest.DOUBLE) }
-    val longLambda: (Offset) -> Unit = { onGesture(Gest.LONG) }
     val expanded = mode == Mode.EXPANDED
     val modeNow by rememberUpdatedState(mode)
-    val tapMod = if (expanded) Modifier else Modifier.pointerInput(hasDouble, hasLong) {
-        detectTapGestures(
-            onTap = { onGesture(Gest.TAP) },
-            onDoubleTap = if (hasDouble) doubleLambda else null,
-            onLongPress = if (hasLong) longLambda else null,
-        )
-    }
+    val hasLongNow by rememberUpdatedState(hasLong)
     // Dragging the pill sideways moves it with your finger (with resistance) and it springs back on release,
     // using the same spring as the rest of the island, so the "animation style" setting shapes the bounce.
     var dragPx by remember { mutableFloatStateOf(0f) }
@@ -389,8 +381,21 @@ private fun IslandContent(state: IslandState, host: IslandHost, preview: Boolean
             var dy = 0f
             var done = false
             var axis = 0 // 0 = not decided, 1 = sideways, 2 = up/down: once sideways, it can't turn into an open
+            val holdMs = viewConfiguration.longPressTimeoutMillis
             while (true) {
-                val ev = awaitPointerEvent()
+                val waitHold = !startedOpen && !done && axis == 0 && hasLongNow
+                val ev = if (waitHold) {
+                    val left = holdMs - (SystemClock.uptimeMillis() - down.uptimeMillis)
+                    if (left <= 0) null else withTimeoutOrNull(left) { awaitPointerEvent() }
+                } else {
+                    awaitPointerEvent()
+                }
+                if (ev == null) {
+                    // held still long enough: that's a press-and-hold, never a tap
+                    done = true
+                    onGesture(Gest.LONG)
+                    continue
+                }
                 val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
                 vt.addPosition(ch.uptimeMillis, ch.position)
                 if (!ch.pressed) {
@@ -399,10 +404,12 @@ private fun IslandContent(state: IslandState, host: IslandHost, preview: Boolean
                         val v = vt.calculateVelocity()
                         val ax = kotlin.math.abs(dx)
                         val ay = kotlin.math.abs(dy)
-                        if (!startedOpen && axis == 1) {
+                        if (!startedOpen && axis == 0 && ch.uptimeMillis - down.uptimeMillis <= 300) {
+                            onGesture(Gest.TAP) // a quick, deliberate press and release
+                        } else if (!startedOpen && axis == 1) {
                             if (ax > flick) onGesture(if (dx < 0) Gest.LEFT else Gest.RIGHT)
-                        } else if (!startedOpen) {
-                            if (dy > 3.dp.toPx() && ay > ax && (v.y > 500f || dy > flick)) onGesture(Gest.DOWN)
+                        } else if (!startedOpen && axis == 2) {
+                            if (dy > 3.dp.toPx() && (v.y > 500f || dy > flick)) onGesture(Gest.DOWN)
                             else if (ax > flick && ax > ay) onGesture(if (dx < 0) Gest.LEFT else Gest.RIGHT)
                             else if (dy < -flick && ay > ax) onGesture(Gest.UP)
                         } else if (!ch.isConsumed && dy < -6.dp.toPx() && ay > ax && v.y < -600f) {
@@ -415,14 +422,19 @@ private fun IslandContent(state: IslandState, host: IslandHost, preview: Boolean
                 dx += d.x
                 dy += d.y
                 if (done) { ch.consume(); continue }
-                if (axis == 0 && (kotlin.math.abs(dx) > pull || kotlin.math.abs(dy) > pull)) {
-                    axis = if (kotlin.math.abs(dx) > kotlin.math.abs(dy)) 1 else 2
+                // the slightest sideways start locks the gesture sideways; down has to be clearly down
+                if (axis == 0) {
+                    val ax0 = kotlin.math.abs(dx)
+                    val ay0 = kotlin.math.abs(dy)
+                    if (ax0 > 4.dp.toPx() && ax0 > ay0 * 0.7f) axis = 1
+                    else if (ay0 > pull && ay0 > ax0 * 1.8f) axis = 2
+                    else if (ax0 > pull || ay0 > pull) axis = 1
                 }
                 if (!startedOpen && axis == 1) {
                     ch.consume()
                     if (!hiddenIdle) dragPx = rubber(dx)
-                } else if (!startedOpen) {
-                    if (dy > pull && dy > kotlin.math.abs(dx) * 1.1f) {
+                } else if (!startedOpen && axis == 2) {
+                    if (dy > pull) {
                         done = true
                         ch.consume()
                         springBack()
@@ -439,7 +451,7 @@ private fun IslandContent(state: IslandState, host: IslandHost, preview: Boolean
             }
         }
     }
-    val gestureMod = tapMod.then(swipeMod)
+    val gestureMod = swipeMod
 
     val showBubble = mode == Mode.COMPACT && s.bubble && ordered.size > 1 && !merged
     val bubbleExtra by animateDpAsState(if (showBubble) (idleH + 6f).dp else 0.dp, springDp, label = "bubble")
@@ -506,8 +518,13 @@ private fun IslandContent(state: IslandState, host: IslandHost, preview: Boolean
                         val grow = targetState.mode.rank() > initialState.mode.rank()
                         val same = targetState.mode == initialState.mode
                         val origin = TransformOrigin(0.5f, 0f)
-                        val enter = fadeIn(tween(if (grow) 200 else 150, delayMillis = if (grow) 70 else if (same) 0 else 40)) +
-                            scaleIn(tween(320, easing = FastOutSlowInEasing), initialScale = if (grow) 0.9f else if (same) 0.96f else 1.06f, transformOrigin = origin)
+                        // growing: content scales in with the shape; shrinking: it simply fades in, perfectly still
+                        val enter = if (grow) {
+                            fadeIn(tween(200, delayMillis = 70)) +
+                                scaleIn(tween(320, easing = FastOutSlowInEasing), initialScale = 0.9f, transformOrigin = origin)
+                        } else {
+                            fadeIn(tween(160, delayMillis = if (same) 0 else 60))
+                        }
                         val exit = fadeOut(tween(if (grow) 90 else 110)) +
                             scaleOut(tween(220, easing = FastOutSlowInEasing), targetScale = if (grow) 1.06f else 0.9f, transformOrigin = origin)
                         (enter togetherWith exit).using(
@@ -779,12 +796,27 @@ fun timerFrac(t: IslandActivity, now: Long): Float {
 @Composable
 fun rememberSongPos(m: app.dynaisland.data.MediaData): Long {
     val playing = m.playing
-    val nowE = produceState(SystemClock.elapsedRealtime(), playing) {
+    fun at(e: Long): Long {
+        val p = if (playing) m.position + ((e - m.stamp) * m.speed).toLong() else m.position
+        return if (m.duration > 0) p.coerceIn(0, m.duration) else p.coerceAtLeast(0)
+    }
+    val nowE = produceState(SystemClock.elapsedRealtime(), playing, m.position, m.stamp) {
         value = SystemClock.elapsedRealtime()
-        while (playing) { delay(500); value = SystemClock.elapsedRealtime() }
+        while (playing) {
+            // wake right after the song crosses its next whole second, so every clock flips together
+            val p = at(SystemClock.elapsedRealtime())
+            delay(((1000 - p % 1000) / m.speed.coerceAtLeast(0.1f)).toLong().coerceIn(16, 1000) + 8)
+            value = SystemClock.elapsedRealtime()
+        }
     }.value
-    val pos = if (playing) m.position + ((nowE - m.stamp) * m.speed).toLong() else m.position
-    return if (m.duration > 0) pos.coerceIn(0, m.duration) else pos.coerceAtLeast(0)
+    return at(nowE)
+}
+
+/** Played and left, in whole seconds that always add up to the song's length. */
+fun songClocks(pos: Long, duration: Long): Pair<Long, Long> {
+    val played = pos / 1000
+    val total = (duration + 500) / 1000
+    return played * 1000 to (total - played).coerceAtLeast(0) * 1000
 }
 
 /** 1:05 / 12:30 / 1:02:03, no leading zero, for the small pill. */
@@ -821,7 +853,7 @@ private fun CameraRing(a: IslandActivity, accent: Color) {
         scaleX = 1f / sx
     }) {
         val r = holeDp.dp.toPx() / 2f + 3.5.dp.toPx()
-        val c = Offset(size.width / 2f, size.height / 2f)
+        val c = Offset(size.width / 2f + (DynaApp.prefs.ringOffsetX / scale).dp.toPx(), size.height / 2f)
         val w = 2.4.dp.toPx()
         val tl = Offset(c.x - r, c.y - r)
         val sz = Size(r * 2, r * 2)
@@ -862,9 +894,10 @@ private fun CompactContent(a: IslandActivity, accent: Color, s: Prefs) {
         Row(Modifier.fillMaxSize().padding(horizontal = 9.dp), verticalAlignment = Alignment.CenterVertically) {
             LeadingGlyph(a, accent, 20.dp)
             Spacer(Modifier.width(6.dp))
-            T(fmtShort(pos), 11, SOFT, FontWeight.Medium)
+            val (played, left) = songClocks(pos, m.duration)
+            T(fmtShort(played), 11, SOFT, FontWeight.Medium)
             Spacer(Modifier.weight(1f))
-            T("-" + fmtShort(m.duration - pos), 11, SOFT, FontWeight.Medium)
+            T("-" + fmtShort(left), 11, SOFT, FontWeight.Medium)
             Spacer(Modifier.width(6.dp))
             Trailing(a, accent, s)
         }
@@ -1121,12 +1154,7 @@ private fun ExpandedCard(a: IslandActivity, accent: Color, preview: Boolean, hos
 private fun MediaCard(a: IslandActivity, accent: Color) {
     val m = a.media
     if (m == null) { GenericCard(a, accent, NoHost, null); return }
-    val nowE = produceState(SystemClock.elapsedRealtime(), m.playing) {
-        value = SystemClock.elapsedRealtime()
-        while (m.playing) { delay(250); value = SystemClock.elapsedRealtime() }
-    }.value
-    var pos = if (m.playing) m.position + ((nowE - m.stamp) * m.speed).toLong() else m.position
-    if (m.duration > 0) pos = pos.coerceIn(0, m.duration)
+    val pos = rememberSongPos(m)
     val frac = if (m.duration > 0) pos.toFloat() / m.duration else 0f
     val tc = m.controller?.transportControls
 
@@ -1145,9 +1173,10 @@ private fun MediaCard(a: IslandActivity, accent: Color) {
         Spacer(Modifier.height(10.dp))
         SeekBar(frac, accent, m.duration > 0, m.playing) { f -> tc?.seekTo((f * m.duration).toLong()) }
         Row(Modifier.fillMaxWidth()) {
-            T(fmtClock(pos, false), 11, SOFT)
+            val (played, left) = songClocks(pos, m.duration)
+            T(fmtShort(played), 11, SOFT)
             Spacer(Modifier.weight(1f))
-            T(if (m.duration > 0) "-" + fmtClock(m.duration - pos, false) else "", 11, SOFT)
+            T(if (m.duration > 0) "-" + fmtShort(left) else "", 11, SOFT)
         }
         Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(46.dp).tap { tc?.skipToPrevious() }, contentAlignment = Alignment.Center) { MediaIcon(0, Color.White, 24.dp) }

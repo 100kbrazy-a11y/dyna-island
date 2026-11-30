@@ -65,6 +65,8 @@ class Prefs(ctx: Context) {
     var autoAlign: Boolean by p("autoAlign", true)
     var autoSize: Boolean by p("autoSize", false)
     var offsetX: Int by p("offsetX", 0)
+    /** Fine-tunes the music ring around the camera, in dp from the pill's centre. */
+    var ringOffsetX: Float by p("ringOffsetX", -1.5f)
     var offsetY: Int by p("offsetY", 0)
     var idleW: Int by p("idleW", 96)
     var idleH: Int by p("idleH", 32)

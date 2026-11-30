@@ -231,6 +231,10 @@ fun LayoutControls() {
         Divider()
         IntSlider("Move left / right", s.offsetX, -200, 200, " dp") { s.offsetX = it }
         Divider()
+        SliderRow("Camera ring left / right", s.ringOffsetX, -10f..10f, "%.1f dp".format(s.ringOffsetX), "Centres the music ring on your camera hole") {
+            s.ringOffsetX = (Math.round(it * 2f) / 2f)
+        }
+        Divider()
         IntSlider("Move up / down", s.offsetY, -30, 160, " dp") { s.offsetY = it }
         if (Env.cutoutWdp > 0f) {
             Divider()
@@ -381,7 +385,6 @@ fun GesturesScreen(back: () -> Unit) {
         LivePreview(first = "Music", height = 280.dp)
         Card("While something is live") {
             ActionPickerRow("Tap", s.gTap) { s.gTap = it }; Divider()
-            ActionPickerRow("Double tap", s.gDouble) { s.gDouble = it }; Divider()
             ActionPickerRow("Long press", s.gLong) { s.gLong = it }; Divider()
             ActionPickerRow("Swipe left", s.gSwipeL) { s.gSwipeL = it }; Divider()
             ActionPickerRow("Swipe right", s.gSwipeR) { s.gSwipeR = it }; Divider()
@@ -390,7 +393,6 @@ fun GesturesScreen(back: () -> Unit) {
         }
         Card("On the idle pill", "What the quiet pill does when nothing is going on.") {
             ActionPickerRow("Tap", s.iTap) { s.iTap = it }; Divider()
-            ActionPickerRow("Double tap", s.iDouble) { s.iDouble = it }; Divider()
             ActionPickerRow("Long press", s.iLong) { s.iLong = it }; Divider()
             ActionPickerRow("Swipe down", s.iSwipeDown) { s.iSwipeDown = it }
         }
