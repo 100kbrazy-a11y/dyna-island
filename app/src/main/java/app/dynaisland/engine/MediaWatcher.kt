@@ -10,6 +10,7 @@ import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.Handler
 import android.os.Looper
+import androidx.core.graphics.drawable.toBitmap
 import app.dynaisland.DynaApp
 import app.dynaisland.data.IslandActivity
 import app.dynaisland.data.Kind
@@ -102,7 +103,7 @@ object MediaWatcher {
             app.dynaisland.service.IslandNotificationService.instance?.activeNotifications
                 ?.firstOrNull { it.packageName == pkg && it.notification.extras.containsKey(android.app.Notification.EXTRA_MEDIA_SESSION) }
                 ?.notification?.getLargeIcon()?.loadDrawable(ctx)
-                ?.let { d -> androidx.core.graphics.drawable.toBitmap(d, 256, 256) }
+                ?.toBitmap(256, 256)
         } catch (_: Throwable) {
             null
         }

@@ -661,7 +661,7 @@ fun Equalizer(playing: Boolean, color: Color) {
     val f2 by inf.animateFloat(0.2f, 1f, infiniteRepeatable(tween(350), RepeatMode.Reverse), label = "c")
     val f3 by inf.animateFloat(0.3f, 0.9f, infiniteRepeatable(tween(480), RepeatMode.Reverse), label = "d")
     val bands = AudioViz.bands
-    val sp = spring<Float>(dampingRatio = 0.85f, stiffness = 1400f)
+    val sp = spring<Float>(dampingRatio = 0.7f, stiffness = 2600f)
     val r0 by animateFloatAsState(if (real) bands[0] else 0f, sp, label = "r0")
     val r1 by animateFloatAsState(if (real) bands[1] else 0f, sp, label = "r1")
     val r2 by animateFloatAsState(if (real) bands[2] else 0f, sp, label = "r2")

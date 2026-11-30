@@ -81,7 +81,13 @@ object AudioViz {
     }
 
     // band edges in Hz: bass, low-mid, high-mid, treble
-    private val edges = floatArrayOf(30f, 160f, 700f, 2800f, 11000f)
+    private val edges = floatArrayOf(40f, 150f, 600f, 2500f, 10000f)
+
+    // Self-adjusting range per band: the loudest and quietest recent levels, so loud masters don't pin the
+    // bars to the top and quiet songs still move. Plus a "kick" term that jumps on sudden hits.
+    private val hiDb = FloatArray(4) { 30f }
+    private val loDb = FloatArray(4) { 0f }
+    private val avgDb = FloatArray(4)
 
     private fun onFft(fft: ByteArray, rateMilliHz: Int) {
         val n = fft.size / 2
@@ -92,19 +98,28 @@ object AudioViz {
         for (b in 0 until 4) {
             val lo = (edges[b] / binHz).toInt().coerceIn(1, n - 1)
             val hi = (edges[b + 1] / binHz).toInt().coerceIn(lo + 1, n)
-            var peak = 0.0
+            var energy = 0.0
             for (k in lo until hi) {
                 val re = fft[2 * k].toDouble()
                 val im = fft[2 * k + 1].toDouble()
-                val m = hypot(re, im)
-                if (m > peak) peak = m
+                energy += re * re + im * im
             }
-            val db = 20 * log10(peak + 1e-3)
-            // ~0..42 dB is the useful range of the 8-bit FFT; treble sits lower, so give it a lift
-            val lift = floatArrayOf(0f, 2f, 5f, 9f)[b]
-            val v = (((db + lift) - 8.0) / 34.0).coerceIn(0.0, 1.0).toFloat()
-            // fast attack, slower release, like a real meter
-            smooth[b] = if (v > smooth[b]) v else smooth[b] * 0.78f + v * 0.22f
+            val db = (10 * log10(energy / (hi - lo) + 1e-6)).toFloat()
+
+            // the range follows the music: the ceiling falls slowly, the floor rises slowly
+            hiDb[b] = if (db > hiDb[b]) db else hiDb[b] - 0.12f
+            loDb[b] = if (db < loDb[b]) db else loDb[b] + 0.05f
+            if (hiDb[b] - loDb[b] < 12f) loDb[b] = hiDb[b] - 12f
+            val norm = ((db - loDb[b]) / (hiDb[b] - loDb[b])).coerceIn(0f, 1f)
+
+            // sudden hits (kick, snare) pop above the running average
+            avgDb[b] = avgDb[b] * 0.9f + db * 0.1f
+            val kick = ((db - avgDb[b]) / 6f).coerceIn(0f, 1f)
+
+            // a curve that keeps the middle low so peaks stand out
+            val v = (norm * norm * 0.75f + kick * 0.55f).coerceIn(0f, 1f)
+            // instant rise, quick fall so every beat reads as a bounce
+            smooth[b] = if (v > smooth[b]) v else smooth[b] * 0.55f + v * 0.45f
             out[b] = smooth[b]
         }
         bands = out
