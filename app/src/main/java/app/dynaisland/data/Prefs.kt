@@ -57,6 +57,7 @@ class Prefs(ctx: Context) {
     var schema: Int by p("schema", 1)
     var hidePopups: Boolean by p("hidePopups", true)
     var systemColors: Boolean by p("systemColors", true)
+    var useClockApp: Boolean by p("useClockApp", true)
     var hideMinutes: Int by p("hideMinutes", 2)
 
     // ---- position & size

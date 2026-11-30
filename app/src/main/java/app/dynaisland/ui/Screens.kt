@@ -347,6 +347,7 @@ fun ActivitiesScreen(back: () -> Unit) {
             IntSlider("Back in the shade after", s.hideMinutes, 1, 15, " min") { s.hideMinutes = it }; Divider()
             SwitchRow("Silent notifications too", "Also peek for low-importance notifications", "🔈", s.popSilent) { s.popSilent = it }; Divider()
             SwitchRow("Ongoing notifications", "Show persistent ones such as services", "📌", s.showOngoing) { s.showOngoing = it }; Divider()
+            SwitchRow("Use my Clock app for timers", "Exact even with the screen off. Off = Dyna Island's own timers.", "⏰", s.useClockApp) { s.useClockApp = it }; Divider()
             SwitchRow("Timer sound", "Chime when a built-in timer ends", "⏰", s.timerSound) { s.timerSound = it }; Divider()
             IntSlider("At most this many at once", s.maxActivities, 1, 6) { s.maxActivities = it }; Divider()
             IntSlider("Keep paused music", s.keepPausedSec, 0, 300, " s", "How long paused music stays in the island") { s.keepPausedSec = it }
@@ -387,7 +388,7 @@ fun GesturesScreen(back: () -> Unit) {
             ActionPickerRow("Swipe down", s.gSwipeDown) { s.gSwipeDown = it }; Divider()
             ActionPickerRow("Swipe up", s.gSwipeUp) { s.gSwipeUp = it }
         }
-        Card("On the idle pill", "Swipe down on the quiet pill to pull the notification shade — no reaching for the top.") {
+        Card("On the idle pill", "What the quiet pill does when nothing is going on.") {
             ActionPickerRow("Tap", s.iTap) { s.iTap = it }; Divider()
             ActionPickerRow("Double tap", s.iDouble) { s.iDouble = it }; Divider()
             ActionPickerRow("Long press", s.iLong) { s.iLong = it }; Divider()
@@ -406,7 +407,7 @@ fun ControlsScreen(back: () -> Unit) {
     val items = s.controlItems()
     Screen("Custom controls", back) {
         LivePreview(first = "Music", height = 360.dp, buttons = false)
-        Card(null, "Long-press the island above to expand it and try your controls. Up to six fit on the bar.") {
+        Card(null, "Swipe down on the island above to open it and try your controls. Up to six fit on the bar.") {
             SwitchRow("Show the control bar", "Appears at the bottom of the expanded island", "🎛️", s.showControlsBar) { s.showControlsBar = it }
         }
         Card("Your controls") {

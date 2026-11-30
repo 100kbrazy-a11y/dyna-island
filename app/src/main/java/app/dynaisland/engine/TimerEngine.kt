@@ -31,6 +31,23 @@ object TimerEngine {
     private var counter = 0
 
     fun startCountdown(ctx: Context, ms: Long, label: String = "Timer"): String {
+        // Prefer the phone's Clock app: its timers keep exact time with the screen off and survive restarts,
+        // and the island shows them from Clock's notification (ring + time left).
+        if (DynaApp.prefs.useClockApp && ms >= 1000) {
+            val i = android.content.Intent(android.provider.AlarmClock.ACTION_SET_TIMER)
+                .putExtra(android.provider.AlarmClock.EXTRA_LENGTH, (ms / 1000).toInt())
+                .putExtra(android.provider.AlarmClock.EXTRA_MESSAGE, label)
+                .putExtra(android.provider.AlarmClock.EXTRA_SKIP_UI, true)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            try {
+                if (i.resolveActivity(ctx.packageManager) != null) {
+                    ctx.startActivity(i)
+                    Island.setExpanded(false)
+                    return "clock"
+                }
+            } catch (_: Throwable) {
+            }
+        }
         val id = "timer:${++counter}"
         val now = System.currentTimeMillis()
         val t = T(id, label, true, ms, now + ms, now, false, ms)

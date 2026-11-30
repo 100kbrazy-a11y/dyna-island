@@ -207,11 +207,11 @@ private fun FriendsStep() {
 
 @Composable
 private fun DoneStep() {
-    Title("You're ready", "Here's your island. Press and hold it to expand, swipe to switch, tap to open the app.")
+    Title("You're ready", "Here's your island. Swipe down to open it, swipe up to close, swipe sideways to skip songs, tap to open the app.")
     LivePreview(first = "Call", height = 340.dp, buttons = true)
     Card("Good to know") {
-        Row2("Swipe down on the idle pill", "Pulls the notification shade (needs the accessibility service).", "👇"); Divider()
-        Row2("Long-press the idle pill", "Opens these settings from anywhere.", "⚙️"); Divider()
+        Row2("Swipe down on the quiet pill", "Opens quick timers and your controls.", "👇"); Divider()
+        Row2("Double-tap the quiet pill", "Pulls the notification shade (needs the accessibility service).", "⚙️"); Divider()
         Row2("Everything is customisable", "Style, motion, gestures, controls, per-app rules.", "🎨")
     }
 }
