@@ -83,8 +83,8 @@ class Prefs(ctx: Context) {
     var waveform: Boolean by p("waveform", true)
 
     // ---- motion
-    var damping: Float by p("damping", 0.8f)
-    var stiffness: Float by p("stiffness", 700f)
+    var damping: Float by p("damping", 0.9f)
+    var stiffness: Float by p("stiffness", 800f)
     var autoCollapseSec: Int by p("autoCollapseSec", 10)
     var peekSec: Int by p("peekSec", 5)
     var bubble: Boolean by p("bubble", true)
@@ -99,7 +99,7 @@ class Prefs(ctx: Context) {
     var chargingEnabled: Boolean by p("chargingEnabled", true)
     var lowBatteryEnabled: Boolean by p("lowBatteryEnabled", true)
     var volumeEnabled: Boolean by p("volumeEnabled", false)
-    var ringerEnabled: Boolean by p("ringerEnabled", true)
+    var ringerEnabled: Boolean by p("ringerEnabled", false)
     var btEnabled: Boolean by p("btEnabled", true)
     var airplaneEnabled: Boolean by p("airplaneEnabled", true)
     var dndEnabled: Boolean by p("dndEnabled", true)
@@ -224,12 +224,13 @@ class Prefs(ctx: Context) {
 
     /** 0.1.1: the first version sized the island from the camera cut-out box, which was far too big. Reset those values once. */
     fun migrate() {
-        if (schema >= 5) return
+        if (schema >= 6) return
         if (schema >= 2) {
             hidePopups = true
             gLong = "NONE"; iLong = "NONE"; gSwipeL = "SMART_NEXT"; gSwipeR = "SMART_PREV"
             iSwipeDown = "EXPAND"; gSwipeDown = "EXPAND"
-            schema = 5
+            ringerEnabled = false; damping = 0.9f; stiffness = 800f
+            schema = 6
             return
         }
         sp.edit()
@@ -241,6 +242,7 @@ class Prefs(ctx: Context) {
         damping = 0.8f; stiffness = 700f; showOngoing = true
         iDouble = "NOTIFICATIONS"; iLong = "EXPAND"; iSwipeDown = "EXPAND"
         hidePopups = true
-        schema = 5
+        ringerEnabled = false
+        schema = 6
     }
 }

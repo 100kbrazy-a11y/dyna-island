@@ -43,6 +43,7 @@ object Monitors {
         }
         ContextCompat.registerReceiver(app, receiver, f, ContextCompat.RECEIVER_EXPORTED)
         Torch.register(app)
+        try { Env.ringerMode = (app.getSystemService(Context.AUDIO_SERVICE) as AudioManager).ringerMode } catch (_: Throwable) {}
         updateKeyguard(app)
     }
 
@@ -74,8 +75,10 @@ object Monitors {
                     Island.post(sys("lowbat", "🪫", "Battery low", "Plug in soon", 0xFFFF453A, 6000))
                 }
 
-                AudioManager.RINGER_MODE_CHANGED_ACTION -> if (p.ringerEnabled) {
+                AudioManager.RINGER_MODE_CHANGED_ACTION -> {
                     val am = c.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                    Env.ringerMode = am.ringerMode
+                    if (!p.ringerEnabled) return
                     val (g, t) = when (am.ringerMode) {
                         AudioManager.RINGER_MODE_SILENT -> "🔕" to "Silent"
                         AudioManager.RINGER_MODE_VIBRATE -> "📳" to "Vibrate"

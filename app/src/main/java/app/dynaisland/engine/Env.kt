@@ -14,6 +14,9 @@ object Env {
     var fullscreen by mutableStateOf(false)
     var onHome by mutableStateOf(false)
 
+    /** Current AudioManager ringer mode, so controls can show the real status. */
+    var ringerMode by androidx.compose.runtime.mutableIntStateOf(2)
+
     /** Camera cut-out size in dp (0 when the phone has none). */
     var cutoutWdp by mutableFloatStateOf(0f)
     var cutoutHdp by mutableFloatStateOf(0f)

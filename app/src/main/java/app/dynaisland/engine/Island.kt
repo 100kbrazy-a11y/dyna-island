@@ -110,7 +110,11 @@ object Island {
         scheduleTick()
     }
 
-    fun touch(st: IslandState = state) { st.lastInteraction = System.currentTimeMillis() }
+    fun touch(st: IslandState = state) {
+        val now = System.currentTimeMillis()
+        // throttled: this is called for every touch event and each write wakes up the UI
+        if (now - st.lastInteraction > 250) st.lastInteraction = now
+    }
 
     fun cycle(st: IslandState, dir: Int) {
         val list = st.sorted()

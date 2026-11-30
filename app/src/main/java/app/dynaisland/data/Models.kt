@@ -114,7 +114,7 @@ enum class ActionType(
     POWER_MENU("Power menu", "⏻", needsA11y = true),
     VOLUME_UP("Volume up", "🔊"),
     VOLUME_DOWN("Volume down", "🔉"),
-    RINGER("Cycle ringer mode", "📳"),
+    RINGER("Sound / vibrate toggle", "📳"),
     TIMER_1("Start 1 min timer", "⏱️"),
     TIMER_5("Start 5 min timer", "⏲️"),
     TIMER_10("Start 10 min timer", "⏲️"),

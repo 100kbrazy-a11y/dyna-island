@@ -43,6 +43,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.runtime.CompositionLocalProvider
@@ -170,21 +173,39 @@ private fun IslandContent(state: IslandState, host: IslandHost, preview: Boolean
     // Music + a running timer share the compact pill: music on the left, the timer's ring and time on the right.
     val mediaAct = ordered.firstOrNull { it.kind == Kind.MEDIA }
     val timerAct = ordered.firstOrNull { it.kind == Kind.TIMER && !isStaticTimer(it) }
-    val mode = when {
+    val targetMode = when {
         state.expanded -> Mode.EXPANDED
         primary == null -> Mode.IDLE
         state.spotlightId != null && primary.id == state.spotlightId -> Mode.PEEK
         else -> Mode.COMPACT
     }
+    // Grow the window a beat BEFORE the island starts growing, so the system isn't busy resizing it mid-animation.
+    var shownMode by remember { mutableStateOf(targetMode) }
+    val gateDn = LocalDensity.current
+    LaunchedEffect(targetMode) {
+        if (!preview && targetMode == Mode.EXPANDED && shownMode != Mode.EXPANDED) {
+            host.reserve(
+                with(gateDn) { (s.expandedW + 40f).dp.roundToPx() },
+                with(gateDn) { (Env.pillTopDp / scale + 440f).dp.roundToPx() },
+            )
+            delay(48)
+        }
+        shownMode = targetMode
+    }
+    val mode = shownMode
     val merged = mode == Mode.COMPACT && mediaAct != null && timerAct != null
     val pillTop = if (preview) 0f else Env.pillTopDp / scale
 
     // Hidden-when-idle: the camera hole stays tappable. A tap brings the pill back for a few seconds, a swipe down opens it.
     var revealed by remember { mutableStateOf(false) }
-    LaunchedEffect(revealed, state.lastInteraction) {
+    LaunchedEffect(revealed) {
         if (revealed) {
-            delay(4000)
-            revealed = false
+            var last = state.lastInteraction
+            while (true) {
+                delay(4000)
+                if (state.lastInteraction == last) { revealed = false; break }
+                last = state.lastInteraction
+            }
         }
     }
     if (primary == null && !state.expanded && s.idleMode == "HIDDEN" && !preview && !revealed) {
@@ -546,8 +567,17 @@ fun Equalizer(playing: Boolean, color: Color) {
     val b by inf.animateFloat(0.3f, 1f, infiniteRepeatable(tween(560), RepeatMode.Reverse), label = "b")
     val c by inf.animateFloat(0.2f, 1f, infiniteRepeatable(tween(350), RepeatMode.Reverse), label = "c")
     Row(Modifier.height(16.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-        for (f in listOf(a, b, c)) {
-            Box(Modifier.width(3.dp).fillMaxHeight(if (playing) f else 0.25f).background(color, RoundedCornerShape(2.dp)))
+        for (idx in 0..2) {
+            // scaled on the GPU layer: animating it never re-measures anything
+            Box(
+                Modifier.width(3.dp).fillMaxHeight()
+                    .graphicsLayer {
+                        val f = when (idx) { 0 -> a; 1 -> b; else -> c }
+                        scaleY = if (playing) f else 0.25f
+                        transformOrigin = TransformOrigin(0.5f, 1f)
+                    }
+                    .background(color, RoundedCornerShape(2.dp)),
+            )
         }
     }
 }
@@ -706,6 +736,7 @@ private fun ExpandedContent(state: IslandState, host: IslandHost, preview: Boole
 
         HorizontalPager(
             state = pager,
+            modifier = Modifier.heightIn(min = 118.dp),
             userScrollEnabled = list.size > 1,
             pageSpacing = 12.dp,
             verticalAlignment = Alignment.Top,
@@ -804,7 +835,14 @@ private fun ControlsBar(items: List<ControlItem>, a: IslandActivity?, run: (Cont
                 contentAlignment = Alignment.Center,
             ) {
                 val icon = if (it.type == ActionType.OPEN_APP && it.param.isNotBlank()) AppInfo.icon(ctx, it.param) else null
-                if (icon != null) Pic(icon, 24.dp, 7.dp) else Glyph(it.type.glyph, Color.White, 20.dp, 1.8f)
+                if (it.type == ActionType.RINGER) {
+                    // shows what the phone is doing right now: sound on, vibrate or silent
+                    val rm = Env.ringerMode
+                    Ico(
+                        when (rm) { 0 -> Ic.BELL_OFF; 1 -> Ic.VIBRATE; else -> Ic.BELL },
+                        if (rm == 1) accentOf(null, DynaApp.prefs) else Color.White, 21.dp, 1.8f,
+                    )
+                } else if (icon != null) Pic(icon, 24.dp, 7.dp) else Glyph(it.type.glyph, Color.White, 20.dp, 1.8f)
             }
         }
     }

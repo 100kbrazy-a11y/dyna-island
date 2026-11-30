@@ -97,14 +97,14 @@ object Actions {
             ActionType.VOLUME_UP -> audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI)
             ActionType.VOLUME_DOWN -> audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
             ActionType.RINGER -> {
-                val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                val canSilent = nm.isNotificationPolicyAccessGranted
+                // a plain toggle: sound on <-> vibrate. The button's icon shows which one you're in.
                 try {
-                    audio.ringerMode = when (audio.ringerMode) {
-                        AudioManager.RINGER_MODE_NORMAL -> AudioManager.RINGER_MODE_VIBRATE
-                        AudioManager.RINGER_MODE_VIBRATE -> if (canSilent) AudioManager.RINGER_MODE_SILENT else AudioManager.RINGER_MODE_NORMAL
-                        else -> AudioManager.RINGER_MODE_NORMAL
+                    audio.ringerMode = if (audio.ringerMode == AudioManager.RINGER_MODE_NORMAL) {
+                        AudioManager.RINGER_MODE_VIBRATE
+                    } else {
+                        AudioManager.RINGER_MODE_NORMAL
                     }
+                    Env.ringerMode = audio.ringerMode
                 } catch (_: Throwable) {
                     toast(ctx, "Couldn't change the ringer mode")
                 }

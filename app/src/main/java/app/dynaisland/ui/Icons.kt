@@ -293,7 +293,7 @@ class Pen(private val ds: DrawScope, private val u: Float, private val col: Colo
             Ic.VOL_LO -> { spk(); arc(12, 12, 5.4, -42, 84) }
             Ic.VOL_OFF -> { spk(); ln(16.2, 9.5, 21, 14.5); ln(21, 9.5, 16.2, 14.5) }
             Ic.VIBRATE -> {
-                box(8, 4.5, 16, 19.5, 2.2); ln(4.6, 9, 4.6, 15); ln(19.4, 9, 19.4, 15); ln(2, 10.8, 2, 13.2); ln(22, 10.8, 22, 13.2)
+                box(7.5, 3.5, 16.5, 20.5, 2.6); ln(3.4, 8.5, 3.4, 15.5); ln(20.6, 8.5, 20.6, 15.5)
             }
             Ic.HOURGLASS -> {
                 ln(6.5, 3.5, 17.5, 3.5); ln(6.5, 20.5, 17.5, 20.5)
