@@ -62,8 +62,9 @@ fun LivePreview(
                 .clip(RoundedCornerShape(26.dp))
                 .background(Brush.verticalGradient(listOf(Color(0xFF1C2B52), Color(0xFF45215F), Color(0xFF12121A))))
         ) {
+            val boxWidth = maxWidth.value
             Box(Modifier.align(Alignment.TopCenter).padding(top = 12.dp)) {
-                IslandUi(state = st, preview = true, maxWidthDp = maxWidth.value)
+                IslandUi(state = st, preview = true, maxWidthDp = boxWidth)
             }
             Text(
                 "Tap · long-press · swipe the island",

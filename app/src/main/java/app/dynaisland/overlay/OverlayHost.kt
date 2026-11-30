@@ -14,12 +14,12 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
-import androidx.lifecycle.ViewTreeLifecycleOwner
-import androidx.lifecycle.ViewTreeViewModelStoreOwner
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
-import androidx.savedstate.ViewTreeSavedStateRegistryOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import app.dynaisland.DynaApp
 import app.dynaisland.engine.Env
 import app.dynaisland.engine.Island
@@ -94,9 +94,9 @@ class OverlayHost(private val ctx: Context, private val windowType: Int) {
         }
         val owner = HostLifecycle()
         val v = ComposeView(ctx).apply {
-            ViewTreeLifecycleOwner.set(this, owner)
-            ViewTreeSavedStateRegistryOwner.set(this, owner)
-            ViewTreeViewModelStoreOwner.set(this, owner)
+            setViewTreeLifecycleOwner(owner)
+            setViewTreeSavedStateRegistryOwner(owner)
+            setViewTreeViewModelStoreOwner(owner)
             setContent { IslandUi(state = Island.state, host = host) }
             setOnTouchListener { _, e ->
                 if (e.action == MotionEvent.ACTION_OUTSIDE) Island.setExpanded(false)
