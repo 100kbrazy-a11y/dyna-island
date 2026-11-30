@@ -163,12 +163,16 @@ private fun IslandContent(state: IslandState, host: IslandHost, preview: Boolean
 
     val ordered = state.ordered()
     val primary = ordered.firstOrNull()
+    // Music + a running timer share the compact pill: music on the left, the timer's ring and time on the right.
+    val mediaAct = ordered.firstOrNull { it.kind == Kind.MEDIA }
+    val timerAct = ordered.firstOrNull { it.kind == Kind.TIMER && !isStaticTimer(it) }
     val mode = when {
         state.expanded -> Mode.EXPANDED
         primary == null -> Mode.IDLE
         state.spotlightId != null && primary.id == state.spotlightId -> Mode.PEEK
         else -> Mode.COMPACT
     }
+    val merged = mode == Mode.COMPACT && mediaAct != null && timerAct != null
     if (primary == null && !state.expanded && s.idleMode == "HIDDEN" && !preview) {
         SideEffect { host.fit(1, 1) }
         return
@@ -232,7 +236,7 @@ private fun IslandContent(state: IslandState, host: IslandHost, preview: Boolean
             }
         }
         if (g == Gest.LONG) haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-        Actions.run(ctx, s.gesture(raw), primary, state, preview)
+        Actions.run(ctx, s.gesture(raw), if (merged) mediaAct else primary, state, preview)
     }
     val hasDouble = if (primary == null) s.gesture(s.iDouble).type != ActionType.NONE else s.gesture(s.gDouble).type != ActionType.NONE
     val doubleLambda: (Offset) -> Unit = { onGesture(Gest.DOUBLE) }
@@ -311,11 +315,13 @@ private fun IslandContent(state: IslandState, host: IslandHost, preview: Boolean
                     }
                 }
         ) {
-            val key = if (mode == Mode.EXPANDED) Pair(mode, null as String?) else Pair(mode, primary?.id)
+            val key = if (mode == Mode.EXPANDED) Pair(mode, null as String?) else Pair(mode, if (merged) "merged" else primary?.id)
             Crossfade(targetState = key, animationSpec = tween(110), label = "content") { k ->
                 when (k.first) {
                     Mode.IDLE -> Spacer(Modifier.fillMaxSize())
-                    Mode.COMPACT -> {
+                    Mode.COMPACT -> if (k.second == "merged" && mediaAct != null && timerAct != null) {
+                        MergedCompact(mediaAct, timerAct, s)
+                    } else {
                         val a = state.activities.firstOrNull { it.id == k.second }
                         if (a != null) CompactContent(a, accentOf(a, s), s) else Spacer(Modifier.fillMaxSize())
                     }
@@ -464,6 +470,38 @@ fun LeadingGlyph(a: IslandActivity, accent: Color, size: Dp = 24.dp) {
         Box(Modifier.size(size), contentAlignment = Alignment.Center) {
             Glyph(a.glyph ?: a.kind.glyph, accent, size * 0.82f, 1.9f)
         }
+    }
+}
+
+/** Music on the left; where the visualizer would be there is a ring that empties as the timer runs down, with the time beside it. */
+@Composable
+private fun MergedCompact(m: IslandActivity, t: IslandActivity, s: Prefs) {
+    val tAccent = accentOf(t, s)
+    val now = rememberNow(!t.timerPaused)
+    val v = timerValue(t, now)
+    val frac = when {
+        t.countDown && t.timerTotalMs > 0 -> (v.toFloat() / t.timerTotalMs).coerceIn(0f, 1f)
+        t.countDown -> 1f
+        else -> ((v % 60_000L) / 60_000f)
+    }
+    Row(Modifier.fillMaxSize().padding(horizontal = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+        LeadingGlyph(m, accentOf(m, s), 20.dp)
+        Spacer(Modifier.weight(1f))
+        HollowRing(frac, tAccent, 17.dp)
+        Spacer(Modifier.width(6.dp))
+        T(fmtClock(v, t.countDown), 12, tAccent, FontWeight.SemiBold)
+    }
+}
+
+/** An outline ring: full at the start, draining clockwise as [fraction] falls to zero. */
+@Composable
+fun HollowRing(fraction: Float, color: Color, size: Dp, stroke: Dp = 2.4.dp) {
+    Canvas(Modifier.size(size)) {
+        val w = stroke.toPx()
+        val tl = Offset(w / 2, w / 2)
+        val sz = Size(this.size.width - w, this.size.height - w)
+        drawArc(color.copy(alpha = 0.22f), 0f, 360f, false, tl, sz, style = Stroke(w))
+        if (fraction > 0f) drawArc(color, -90f, 360f * fraction.coerceIn(0f, 1f), false, tl, sz, style = Stroke(w, cap = StrokeCap.Round))
     }
 }
 

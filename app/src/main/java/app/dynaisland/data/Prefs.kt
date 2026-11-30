@@ -121,16 +121,16 @@ class Prefs(ctx: Context) {
     // ---- gestures (active activity)
     var gTap: String by p("gTap", "OPEN_ACTIVITY_APP")
     var gDouble: String by p("gDouble", "PLAY_PAUSE")
-    var gLong: String by p("gLong", "EXPAND")
-    var gSwipeL: String by p("gSwipeL", "NEXT_ACTIVITY")
-    var gSwipeR: String by p("gSwipeR", "PREV_ACTIVITY")
+    var gLong: String by p("gLong", "NONE")
+    var gSwipeL: String by p("gSwipeL", "SMART_NEXT")
+    var gSwipeR: String by p("gSwipeR", "SMART_PREV")
     var gSwipeDown: String by p("gSwipeDown", "EXPAND")
     var gSwipeUp: String by p("gSwipeUp", "DISMISS_CURRENT")
 
     // ---- gestures (idle pill)
     var iTap: String by p("iTap", "NONE")
     var iDouble: String by p("iDouble", "NOTIFICATIONS")
-    var iLong: String by p("iLong", "EXPAND")
+    var iLong: String by p("iLong", "NONE")
     var iSwipeDown: String by p("iSwipeDown", "EXPAND")
 
     // ---- custom controls
@@ -223,8 +223,13 @@ class Prefs(ctx: Context) {
 
     /** 0.1.1: the first version sized the island from the camera cut-out box, which was far too big. Reset those values once. */
     fun migrate() {
-        if (schema >= 3) return
-        if (schema >= 2) { hidePopups = true; schema = 3; return }
+        if (schema >= 4) return
+        if (schema >= 2) {
+            hidePopups = true
+            gLong = "NONE"; iLong = "NONE"; gSwipeL = "SMART_NEXT"; gSwipeR = "SMART_PREV"
+            schema = 4
+            return
+        }
         sp.edit()
             .remove("autoSize").remove("idleW").remove("idleH").remove("compactW").remove("expandedW")
             .remove("damping").remove("stiffness").remove("showOngoing")
@@ -234,6 +239,6 @@ class Prefs(ctx: Context) {
         damping = 0.8f; stiffness = 700f; showOngoing = true
         iDouble = "NOTIFICATIONS"; iLong = "EXPAND"; iSwipeDown = "EXPAND"
         hidePopups = true
-        schema = 3
+        schema = 4
     }
 }

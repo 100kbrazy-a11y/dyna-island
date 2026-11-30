@@ -19,6 +19,7 @@ import app.dynaisland.data.Tone
 object NotificationMapper {
     class Mapped(val activity: IslandActivity, val spotlight: Boolean)
 
+    private val seenAt = HashMap<String, Long>()
     private val SYSTEM_PKGS = setOf("android", "com.android.systemui", "com.google.android.gms", "com.android.providers.downloads")
     private val NEGATIVE = listOf("decline", "reject", "hang", "end call", "dismiss", "stop", "cancel", "delete", "ignore", "refus")
     private val POSITIVE = listOf("answer", "accept", "pick", "resume", "start")
@@ -124,10 +125,15 @@ object NotificationMapper {
                 isClock -> "⏱️"
                 else -> "🔴"
             }
+            val nowMs = System.currentTimeMillis()
+            val firstSeen = if (countDown) seenAt.getOrPut(id) { nowMs } else 0L
+            if (seenAt.size > 40) seenAt.entries.removeAll { nowMs - it.value > 12 * 3600_000L }
+            val total = if (countDown) (n.`when` - firstSeen).coerceAtLeast(n.`when` - nowMs).coerceAtLeast(1000L) else 0L
             val a = base(Kind.TIMER).copy(
                 glyph = glyph, countDown = countDown,
                 timerEnd = if (countDown) n.`when` else 0L,
                 timerStart = if (countDown) 0L else n.`when`,
+                timerTotalMs = total,
             )
             return Mapped(a, spotlight = false)
         }

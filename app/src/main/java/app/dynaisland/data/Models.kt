@@ -96,6 +96,8 @@ enum class ActionType(
     DISMISS_CURRENT("Dismiss current activity", "✖️", inBar = false),
     NEXT_ACTIVITY("Next activity", "➡️", inBar = false),
     PREV_ACTIVITY("Previous activity", "⬅️", inBar = false),
+    SMART_NEXT("Next track (or next activity)", "⏭️", inBar = false),
+    SMART_PREV("Previous track (or previous activity)", "⏮️", inBar = false),
     OPEN_ACTIVITY_APP("Open the activity's app", "↗️", inBar = false),
     PLAY_PAUSE("Play / pause music", "⏯️"),
     MEDIA_NEXT("Next track", "⏭️"),

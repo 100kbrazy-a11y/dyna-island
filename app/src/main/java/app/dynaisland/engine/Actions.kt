@@ -32,6 +32,8 @@ object Actions {
             }
             ActionType.NEXT_ACTIVITY -> Island.cycle(st, 1)
             ActionType.PREV_ACTIVITY -> Island.cycle(st, -1)
+            ActionType.SMART_NEXT -> if (a?.kind == app.dynaisland.data.Kind.MEDIA) { if (!preview) MediaWatcher.next() } else Island.cycle(st, 1)
+            ActionType.SMART_PREV -> if (a?.kind == app.dynaisland.data.Kind.MEDIA) { if (!preview) MediaWatcher.previous() } else Island.cycle(st, -1)
             ActionType.OPEN_ACTIVITY_APP -> {
                 val cur = a ?: st.ordered().firstOrNull()
                 if (cur != null && !preview) openActivityApp(app, cur)

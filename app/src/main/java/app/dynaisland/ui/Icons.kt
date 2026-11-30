@@ -116,6 +116,9 @@ fun icOf(glyph: String?): Ic? {
         "🧪" -> Ic.FLASK
         "🔄", "♻" -> Ic.REFRESH
         "🐙" -> Ic.CODE
+        "↕" -> Ic.CHEV_DOWN
+        "↗" -> Ic.ARROW_R
+        "◀" -> Ic.ARROW_L
         else -> null
     }
 }
