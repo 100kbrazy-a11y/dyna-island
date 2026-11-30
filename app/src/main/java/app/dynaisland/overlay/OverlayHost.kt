@@ -198,9 +198,11 @@ class OverlayHost(private val ctx: Context, private val windowType: Int) {
         if (cut != null) {
             Env.cutoutWdp = cut.width() / density
             Env.cutoutHdp = cut.height() / density
+            Env.cutoutBottomDp = cut.bottom / density
         } else {
             Env.cutoutWdp = 0f
             Env.cutoutHdp = 0f
+            Env.cutoutBottomDp = 0f
         }
 
         val s = DynaApp.prefs

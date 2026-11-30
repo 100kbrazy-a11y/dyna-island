@@ -16,6 +16,9 @@ object Env {
     /** Camera cut-out size in dp (0 when the phone has none). */
     var cutoutWdp by mutableFloatStateOf(0f)
     var cutoutHdp by mutableFloatStateOf(0f)
+
+    /** Bottom edge of the camera cut-out, in dp from the top of the screen. */
+    var cutoutBottomDp by mutableFloatStateOf(0f)
     var screenWdp by mutableFloatStateOf(400f)
 
     /** Distance from the top of the screen to the top of the pill, in dp. The overlay window itself starts at y = 0. */

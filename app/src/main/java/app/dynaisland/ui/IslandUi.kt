@@ -18,6 +18,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -357,6 +358,29 @@ private fun IslandContent(state: IslandState, host: IslandHost, preview: Boolean
                 .clip(shape)
                 .background(bg)
                 .then(borderMod)
+                .then(
+                    if (mode == Mode.EXPANDED) {
+                        Modifier.pointerInput(Unit) {
+                            var total = 0f
+                            val need = 26.dp.toPx()
+                            detectVerticalDragGestures(
+                                onDragStart = { total = 0f },
+                                onDragEnd = { total = 0f },
+                                onDragCancel = { total = 0f },
+                                onVerticalDrag = { change, dy ->
+                                    total += dy
+                                    if (total < -need) {
+                                        change.consume()
+                                        total = 0f
+                                        Island.setExpanded(state, false)
+                                    }
+                                },
+                            )
+                        }
+                    } else {
+                        Modifier
+                    },
+                )
                 .animateContentSize(spring<IntSize>(dampingRatio = s.damping, stiffness = s.stiffness))
                 .width(wTarget.dp)
                 .then(if (mode == Mode.EXPANDED) Modifier else Modifier.height(hTarget.dp))
@@ -383,7 +407,13 @@ private fun IslandContent(state: IslandState, host: IslandHost, preview: Boolean
                         val a = state.activities.firstOrNull { it.id == k.second }
                         if (a != null) PeekContent(a, accentOf(a, s), s) else Spacer(Modifier.fillMaxSize())
                     }
-                    Mode.EXPANDED -> ExpandedContent(state, host, preview)
+                    Mode.EXPANDED -> Column {
+                        // keep the content clear of the camera hole
+                        val camInset = if (preview || Env.cutoutBottomDp <= 0f) 0f
+                        else ((Env.cutoutBottomDp - 8f) - Env.pillTopDp).coerceAtLeast(0f) / scale + 3f
+                        Spacer(Modifier.height(camInset.dp))
+                        ExpandedContent(state, host, preview)
+                    }
                 }
             }
         }
