@@ -59,6 +59,8 @@ class Prefs(ctx: Context) {
     var systemColors: Boolean by p("systemColors", true)
     var useClockApp: Boolean by p("useClockApp", true)
     var realViz: Boolean by p("realViz", true)
+    /** Without perfect mode: tuck banners away by snoozing them (they come back to the shade later). Off by default. */
+    var tuckBanners: Boolean by p("tuckBanners", false)
     var hideMinutes: Int by p("hideMinutes", 2)
 
     // ---- position & size

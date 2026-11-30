@@ -39,6 +39,13 @@ object TimerEngine {
         return if (requestedMs > 0 && since in 0..20_000 && leftMs in (requestedMs - since - 5000)..requestedMs) requestedMs else 0L
     }
 
+    /** Time left on the timer we most recently asked the Clock app for, if that was within the last hour. */
+    fun lastRequestLeft(): Long? {
+        if (requestedMs <= 0) return null
+        val left = requestedMs - (System.currentTimeMillis() - requestedAt)
+        return if (left > -60_000 && System.currentTimeMillis() - requestedAt < 3_600_000) left else null
+    }
+
     fun startCountdown(ctx: Context, ms: Long, label: String = "Timer"): String {
         // Prefer the phone's Clock app: its timers keep exact time with the screen off and survive restarts,
         // and the island shows them from Clock's notification (ring + time left).

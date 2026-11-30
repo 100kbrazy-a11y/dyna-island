@@ -57,6 +57,7 @@ class IslandNotificationService : NotificationListenerService() {
         val p = DynaApp.prefs
         if (!p.hidePopups) return false
         if (app.dynaisland.engine.Popups.perfect(this)) return false // banners are switched off system-wide instead
+        if (!p.tuckBanners) return false // the old snooze trick is opt-in: it makes messages show up in the shade late
         val a = m.activity
         if (a.kind != app.dynaisland.data.Kind.NOTIF || !a.transient) return false
         val n = sbn.notification

@@ -33,8 +33,34 @@ class IslandAccessibilityService : AccessibilityService() {
         ""
     }
 
+    /**
+     * Is the notification shade / quick settings pulled down? Only window titles and sizes are looked at
+     * (never what's inside them). The island fades away while it's open, like on iPhone.
+     */
+    private fun checkShade() {
+        val ws = try { windows } catch (_: Throwable) { return }
+        val screenH = resources.displayMetrics.heightPixels
+        val r = android.graphics.Rect()
+        var open = false
+        for (w in ws) {
+            if (w.type != android.view.accessibility.AccessibilityWindowInfo.TYPE_SYSTEM) continue
+            val t = w.title?.toString()?.lowercase().orEmpty()
+            w.getBoundsInScreen(r)
+            if (t.contains("shade") || t.contains("quick settings") || (r.top <= 0 && r.height() > screenH * 0.6f)) {
+                open = true
+                break
+            }
+        }
+        // the lock screen uses the same window, so it doesn't count as "pulled down" there
+        if (Env.keyguardLocked) open = false
+        if (Env.shadeOpen != open) Env.shadeOpen = open
+    }
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (event == null || event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        if (event == null) return
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) { checkShade(); return }
+        if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        checkShade()
         val pkg = event.packageName?.toString() ?: return
         if (pkg == "com.android.systemui" || pkg == keyboardPkg || pkg == "android") return
         if (pkg != Env.foregroundPkg) {

@@ -14,6 +14,9 @@ object Env {
     var fullscreen by mutableStateOf(false)
     var onHome by mutableStateOf(false)
 
+    /** The notification shade / quick settings is pulled down. */
+    var shadeOpen by mutableStateOf(false)
+
     /** Current AudioManager ringer mode, so controls can show the real status. */
     var ringerMode by androidx.compose.runtime.mutableIntStateOf(2)
 

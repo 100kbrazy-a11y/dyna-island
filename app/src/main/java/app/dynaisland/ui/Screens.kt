@@ -688,25 +688,39 @@ private fun RealVizRow() {
 }
 
 
-/** Banner hiding: perfect mode (one adb command) or the fallback that tucks banners away for a while. */
+/**
+ * Banner hiding. The real fix ("perfect mode") switches the system's pop-up banners off while the island is
+ * showing, so notifications land in the shade right away with no banner, ever. Android only allows that after
+ * a one-time permission grant from a computer. The old snooze trick stays available as an opt-in.
+ */
 @Composable
 private fun PopupsRows() {
     val s = app.dynaisland.DynaApp.prefs
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    val perfect = app.dynaisland.engine.Popups.perfect(ctx)
+    var perfect by remember { mutableStateOf(app.dynaisland.engine.Popups.perfect(ctx)) }
+    LaunchedEffect(Unit) {
+        // notice the grant as soon as it happens, without restarting the app
+        while (!perfect) {
+            kotlinx.coroutines.delay(1500)
+            perfect = app.dynaisland.engine.Popups.perfect(ctx)
+            if (perfect) app.dynaisland.engine.Popups.sync(ctx)
+        }
+    }
     SwitchRow(
-        "Hide system pop-ups",
-        if (perfect) "Banners are off while the island is showing. Notifications go straight to your shade as normal."
-        else "The island replaces the banner. Without perfect mode the message is tucked away and returns to your shade after the delay below.",
+        "Hide system pop-up banners",
+        if (perfect) "Perfect mode is on: no banners while the island is showing. Notifications go straight into your shade at the same moment."
+        else "Needs perfect mode (below) to work properly.",
         "🙈", s.hidePopups,
     ) { s.hidePopups = it; app.dynaisland.engine.Popups.sync(ctx) }
     if (!perfect) {
         Divider()
-        IntSlider("Back in the shade after", s.hideMinutes, 1, 15, " min") { s.hideMinutes = it }
-        Divider()
         Row2(
-            "Unlock perfect mode",
-            "Run this once from a computer with your phone plugged in (USB debugging on). Tap to copy:\n" + app.dynaisland.engine.Popups.ADB,
+            "Unlock perfect mode (one time)",
+            "Android only lets an app turn banners off after this one-time step from a computer:\n" +
+                "1. On the phone: Settings → About phone → tap Build number 7 times, then Developer options → USB debugging on.\n" +
+                "2. On your Mac: install adb (Terminal: brew install android-platform-tools).\n" +
+                "3. Plug the phone in, allow the prompt, and run the command below. Tap here to copy it.\n" +
+                app.dynaisland.engine.Popups.ADB,
             "🔓",
             onClick = {
                 val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
@@ -714,5 +728,15 @@ private fun PopupsRows() {
                 Toast.makeText(ctx, "Copied", Toast.LENGTH_SHORT).show()
             },
         )
+        Divider()
+        SwitchRow(
+            "Tuck banners away instead",
+            "Without perfect mode: hides the banner by snoozing it. The message only reaches your shade after the delay below and may pop up again then.",
+            "⏳", s.tuckBanners,
+        ) { s.tuckBanners = it }
+        if (s.tuckBanners) {
+            Divider()
+            IntSlider("Back in the shade after", s.hideMinutes, 1, 15, " min") { s.hideMinutes = it }
+        }
     }
 }

@@ -148,6 +148,15 @@ interface IslandHost {
     fun setTouchRect(r: androidx.compose.ui.geometry.Rect) {}
 }
 
+/** Passes everything through except touch areas, so a fading-out island can't be tapped. */
+private class NoTouchHost(val inner: IslandHost) : IslandHost {
+    override fun setFocusable(focusable: Boolean) = inner.setFocusable(focusable)
+    override fun reserve(widthPx: Int, heightPx: Int) = inner.reserve(widthPx, heightPx)
+    override fun fit(widthPx: Int, heightPx: Int) = inner.fit(widthPx, heightPx)
+    override val canvas: Boolean get() = inner.canvas
+    override fun setTouchRect(r: androidx.compose.ui.geometry.Rect) = inner.setTouchRect(androidx.compose.ui.geometry.Rect.Zero)
+}
+
 object NoHost : IslandHost {
     override fun setFocusable(focusable: Boolean) {}
 }
@@ -184,8 +193,12 @@ fun IslandUi(
             (s.hideOnHome && Env.onHome) ||
             (Env.foregroundPkg.isNotEmpty() && Env.foregroundPkg in s.hiddenApps())
         )
-    if (hiddenByEnv && state.activities.none { it.alert }) {
-        SideEffect { host.fit(1, 1); host.setTouchRect(androidx.compose.ui.geometry.Rect.Zero) }
+    val gone = (hiddenByEnv || (!preview && Env.shadeOpen)) && state.activities.none { it.alert }
+    // fade and shrink away (shade pulled down, hidden app...) instead of vanishing at once
+    val vis by animateFloatAsState(if (gone) 0f else 1f, tween(if (gone) 180 else 240, easing = FastOutSlowInEasing), label = "vis")
+    if (gone) SideEffect { host.setTouchRect(androidx.compose.ui.geometry.Rect.Zero) }
+    if (gone && vis == 0f) {
+        SideEffect { host.fit(1, 1) }
         return
     }
 
@@ -195,7 +208,16 @@ fun IslandUi(
         Density(base.density * scale, base.fontScale * s.textScale / 100f)
     }
     CompositionLocalProvider(LocalDensity provides dens) {
-        IslandContent(state, host, preview, scale, maxWidthDp)
+        Box(
+            Modifier.graphicsLayer {
+                alpha = vis
+                val k = 0.85f + 0.15f * vis
+                scaleX = k; scaleY = k
+                transformOrigin = TransformOrigin(0.5f, 0f)
+            },
+        ) {
+            IslandContent(state, if (gone) NoTouchHost(host) else host, preview, scale, maxWidthDp)
+        }
     }
 }
 

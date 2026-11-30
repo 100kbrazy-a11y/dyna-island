@@ -210,6 +210,24 @@ object NotificationMapper {
                 )
                 return Mapped(a, spotlight = false)
             }
+            // no chronometer view: look for a time in the text ("4:59", "Timer · 1:02:03"),
+            // or fall back to the timer we just asked the Clock app to start
+            val nowMs = System.currentTimeMillis()
+            val sub = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString().orEmpty()
+            val found = Regex("""-?\u2212?\d{1,2}:\d{2}(:\d{2})?""").find("$title $text $sub")?.value
+            val left = found?.let { parseClock(it) } ?: TimerEngine.lastRequestLeft()
+            if (left != null) {
+                val total = maxOf(totals[id] ?: 0L, TimerEngine.requestedFor(left), left).coerceAtLeast(1000L)
+                totals[id] = total
+                val a = base(Kind.TIMER).copy(
+                    glyph = "⏱️", countDown = true,
+                    timerEnd = nowMs + left,
+                    timerPaused = !running, timerFrozenMs = left.coerceAtLeast(0),
+                    timerTotalMs = total,
+                    title = title.ifBlank { "Timer" },
+                )
+                return Mapped(a, spotlight = false)
+            }
             return Mapped(base(Kind.TIMER).copy(glyph = "⏱️"), spotlight = false)
         }
         // ---- downloads / uploads
