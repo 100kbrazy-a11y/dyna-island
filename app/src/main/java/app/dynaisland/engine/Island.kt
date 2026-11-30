@@ -166,14 +166,18 @@ object Island {
             st.spotlightId = null
             st.spotlightUntil = 0L
         }
-        if (!st.expanded) {
-            val gone = st.activities.filter { it.expiresAt in 1..now }
+        run {
+            val gone = st.activities.filter {
+                it.expiresAt in 1..now && !(st.expanded && it.id == st.selectedId && it.kind != app.dynaisland.data.Kind.SYSTEM)
+            }
             if (gone.isNotEmpty()) {
                 st.activities = st.activities.filter { a -> gone.none { it.id == a.id } }
                 if (st.selectedId != null && st.activities.none { it.id == st.selectedId }) st.selectedId = null
                 if (st.spotlightId != null && st.activities.none { it.id == st.spotlightId }) st.spotlightId = null
+                if (st.activities.isEmpty()) st.expanded = false
             }
-        } else {
+        }
+        if (st.expanded) {
             val sec = DynaApp.prefs.autoCollapseSec
             val urgent = st.activities.any { it.alert }
             if (sec > 0 && !urgent && !st.typing && now - st.lastInteraction > sec * 1000L) {

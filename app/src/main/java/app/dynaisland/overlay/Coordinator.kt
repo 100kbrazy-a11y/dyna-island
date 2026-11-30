@@ -11,12 +11,12 @@ import app.dynaisland.service.IslandAccessibilityService
 import app.dynaisland.service.IslandOverlayService
 
 /**
- * The island is DRAWN by a regular "display over other apps" overlay window (fast, and it stays put), and is
- * CONTROLLED by the accessibility service (global actions, which app is in front, screenshots, lock, etc.).
- * If the overlay permission is missing, the accessibility service draws it as a fallback. Only one is ever shown.
+ * Picks how the island is drawn. With the accessibility service on, [CanvasHost] draws it in a window that never
+ * resizes (smooth). Without it, a "display over other apps" window is used, which has to resize as the island
+ * changes shape (works, but less smooth). Only one is ever shown.
  */
 object Coordinator {
-    private var a11yHost: OverlayHost? = null
+    private var a11yHost: CanvasHost? = null
 
     /** Called by the services / settings whenever something that affects drawing changes. */
     fun refresh(ctx: Context) = Island.onMain { doRefresh(ctx.applicationContext) }
@@ -24,12 +24,12 @@ object Coordinator {
     private fun doRefresh(ctx: Context) {
         val s = DynaApp.prefs
         val svc = IslandAccessibilityService.instance
-        val useOverlay = s.enabled && s.mode != "ACCESSIBILITY" && Perms.overlay(ctx)
-        val useA11y = s.enabled && !useOverlay && svc != null && s.mode != "OVERLAY"
+        val useA11y = s.enabled && svc != null && s.mode != "OVERLAY"
+        val useOverlay = s.enabled && !useA11y && s.mode != "ACCESSIBILITY" && Perms.overlay(ctx)
 
         // accessibility-hosted island
         if (useA11y && svc != null) {
-            if (a11yHost == null) a11yHost = OverlayHost(svc, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY)
+            if (a11yHost == null) a11yHost = CanvasHost(svc)
             a11yHost?.show()
             a11yHost?.refreshGeometry()
         } else {

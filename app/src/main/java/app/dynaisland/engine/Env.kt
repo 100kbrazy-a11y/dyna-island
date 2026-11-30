@@ -24,6 +24,10 @@ object Env {
     /** Bottom edge of the camera cut-out, in dp from the top of the screen. */
     var cutoutBottomDp by mutableFloatStateOf(0f)
     var screenWdp by mutableFloatStateOf(400f)
+    var screenHdp by mutableFloatStateOf(800f)
+
+    /** Horizontal offset of the pill from the screen centre (camera position + user nudge), in dp. */
+    var pillOffsetXdp by mutableFloatStateOf(0f)
 
     /** Distance from the top of the screen to the top of the pill, in dp. The overlay window itself starts at y = 0. */
     var pillTopDp by mutableFloatStateOf(4f)

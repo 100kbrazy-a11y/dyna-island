@@ -362,7 +362,6 @@ fun VisibilityScreen(back: () -> Unit, go: (String) -> Unit) {
     Screen("Visibility", back) {
         Card("Hide the island when…") {
             SwitchRow("Phone is sideways", "Videos and games in landscape", "📺", s.hideLandscape) { s.hideLandscape = it }; Divider()
-            SwitchRow("An app is full-screen (beta)", "Hides when the status bar is hidden", "🎬", s.hideFullscreen) { s.hideFullscreen = it }; Divider()
             SwitchRow("You're on the home screen", "Useful with your own launcher's status bar", "🏠", s.hideOnHome) { s.hideOnHome = it }; Divider()
             Row2("In chosen apps", "${s.hiddenApps().size} apps · pick them in Apps", "🙈", onClick = { go("apps") }) { Text("›", color = Muted, fontSize = 22.sp) }
         }
@@ -573,8 +572,8 @@ fun AdvancedScreen(back: () -> Unit) {
     Screen("Advanced", back) {
         Card("Engine") {
             ChoiceRow(
-                "How the island is drawn", "Recommended: the overlay window draws it, the accessibility service handles gestures and system actions.",
-                listOf("AUTO" to "Overlay draws, accessibility controls", "ACCESSIBILITY" to "Accessibility draws it too", "OVERLAY" to "Overlay only"), s.mode,
+                "How the island is drawn", "Automatic uses the accessibility service when it's on (smoothest), otherwise the overlay permission.",
+                listOf("AUTO" to "Automatic", "ACCESSIBILITY" to "Accessibility only", "OVERLAY" to "Overlay only"), s.mode,
             ) { s.mode = it; Coordinator.refresh(ctx) }
             Divider()
             SwitchRow("Start when the phone boots", null, "🚀", s.startOnBoot) { s.startOnBoot = it }

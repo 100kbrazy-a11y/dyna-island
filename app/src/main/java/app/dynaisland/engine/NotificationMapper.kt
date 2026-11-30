@@ -119,7 +119,8 @@ object NotificationMapper {
             )
             return Mapped(a, spotlight = !initial)
         }
-        if (p.timerEnabled && chrono) {
+        // (the system screen recorder already has its own red chip, so it is left out)
+        if (p.timerEnabled && chrono && pkg != "com.android.systemui" && pkg != "android") {
             val glyph = when {
                 pkg.contains("record", true) -> "🎙️"
                 isClock -> "⏱️"

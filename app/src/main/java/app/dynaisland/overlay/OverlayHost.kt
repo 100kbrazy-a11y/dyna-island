@@ -178,51 +178,61 @@ class OverlayHost(private val ctx: Context, private val windowType: Int) {
     fun refreshGeometry() {
         val v = view ?: return
         val p = lp ?: return
-        val dm = ctx.resources.displayMetrics
-        val density = dm.density
-        Env.landscape = ctx.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-        Env.screenWdp = dm.widthPixels / density
-
-        val screenW = dm.widthPixels
-        val rects: List<Rect> = try {
-            if (Build.VERSION.SDK_INT >= 30) {
-                wm.currentWindowMetrics.windowInsets.displayCutout?.boundingRects ?: emptyList()
-            } else {
-                v.rootWindowInsets?.displayCutout?.boundingRects ?: emptyList()
-            }
-        } catch (_: Throwable) {
-            emptyList()
-        }
-        val cut = rects.filter { it.top <= 2 && it.width() > 0 && it.height() > 0 }
-            .minByOrNull { abs(it.centerX() - screenW / 2) }
-        if (cut != null) {
-            Env.cutoutWdp = cut.width() / density
-            Env.cutoutHdp = cut.height() / density
-            Env.cutoutBottomDp = cut.bottom / density
-        } else {
-            Env.cutoutWdp = 0f
-            Env.cutoutHdp = 0f
-            Env.cutoutBottomDp = 0f
-        }
-
-        val s = DynaApp.prefs
-        val scale = s.scale / 100f
-        val idleHdp = if (s.autoSize && Env.cutoutHdp > 0f) Env.cutoutHdp + 8f else s.idleH.toFloat()
-        var x = (s.offsetX * density).toInt()
-        var y: Int
-        if (cut != null && s.autoAlign) {
-            val dx = cut.centerX() - screenW / 2
-            if (abs(dx) < screenW * 0.2f) x += dx
-            val idlePx = idleHdp * density
-            y = (cut.centerY() - idlePx / 2f).toInt().coerceAtLeast(0)
-        } else {
-            y = (8 * density).toInt()
-        }
-        y += (s.offsetY * density).toInt()
-        if (scale <= 0f) return
+        val x = measureIsland(ctx, wm, v)
         p.x = x
         p.y = 0 // the window starts at the very top edge, so swipes that begin above the pill still reach the island
-        Env.pillTopDp = y / density
         try { wm.updateViewLayout(v, p) } catch (_: Throwable) {}
     }
+}
+
+/**
+ * Reads the screen and camera cut-out, fills in [Env] (pill top, cut-out size, horizontal offset) and returns the
+ * horizontal offset of the pill from the screen centre, in px. Shared by both window hosts.
+ */
+fun measureIsland(ctx: Context, wm: WindowManager, v: View?): Int {
+    val dm = ctx.resources.displayMetrics
+    val density = dm.density
+    Env.landscape = ctx.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+    Env.screenWdp = dm.widthPixels / density
+    Env.screenHdp = dm.heightPixels / density
+
+    val screenW = dm.widthPixels
+    val rects: List<Rect> = try {
+        if (Build.VERSION.SDK_INT >= 30) {
+            wm.currentWindowMetrics.windowInsets.displayCutout?.boundingRects ?: emptyList()
+        } else {
+            v?.rootWindowInsets?.displayCutout?.boundingRects ?: emptyList()
+        }
+    } catch (_: Throwable) {
+        emptyList()
+    }
+    val cut = rects.filter { it.top <= 2 && it.width() > 0 && it.height() > 0 }
+        .minByOrNull { abs(it.centerX() - screenW / 2) }
+    if (cut != null) {
+        Env.cutoutWdp = cut.width() / density
+        Env.cutoutHdp = cut.height() / density
+        Env.cutoutBottomDp = cut.bottom / density
+    } else {
+        Env.cutoutWdp = 0f
+        Env.cutoutHdp = 0f
+        Env.cutoutBottomDp = 0f
+    }
+
+    val s = DynaApp.prefs
+    val scale = (s.scale / 100f).coerceAtLeast(0.1f)
+    // the pill's real height on screen includes the size setting
+    val idleHdp = (if (s.autoSize && Env.cutoutHdp > 0f) Env.cutoutHdp + 8f else s.idleH.toFloat()) * scale
+    var x = (s.offsetX * density).toInt()
+    var y: Int
+    if (cut != null && s.autoAlign) {
+        val dx = cut.centerX() - screenW / 2
+        if (abs(dx) < screenW * 0.2f) x += dx
+        y = (cut.centerY() - idleHdp * density / 2f).toInt().coerceAtLeast(0)
+    } else {
+        y = (8 * density).toInt()
+    }
+    y += (s.offsetY * density).toInt()
+    Env.pillTopDp = y / density
+    Env.pillOffsetXdp = x / density
+    return x
 }

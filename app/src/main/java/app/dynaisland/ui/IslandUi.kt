@@ -43,6 +43,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.foundation.layout.offset
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -106,11 +118,17 @@ import kotlinx.coroutines.delay
 interface IslandHost {
     fun setFocusable(focusable: Boolean)
 
-    /** Make the window at least this big right now (used before an animation grows the island). */
+    /** Resizing hosts: make the window at least this big right now (used before an animation grows the island). */
     fun reserve(widthPx: Int, heightPx: Int) {}
 
-    /** Shrink the window to this size once the animation has settled. */
+    /** Resizing hosts: shrink the window to this size once the animation has settled. */
     fun fit(widthPx: Int, heightPx: Int) {}
+
+    /** True when the island draws in a fixed full-width canvas that never resizes. */
+    val canvas: Boolean get() = false
+
+    /** Canvas hosts: the part of the canvas (in its own px) that should catch touches. Empty = none. */
+    fun setTouchRect(r: androidx.compose.ui.geometry.Rect) {}
 }
 
 object NoHost : IslandHost {
@@ -148,7 +166,7 @@ fun IslandUi(
             (Env.foregroundPkg.isNotEmpty() && Env.foregroundPkg in s.hiddenApps())
         )
     if (hiddenByEnv && state.activities.none { it.alert }) {
-        SideEffect { host.fit(1, 1) }
+        SideEffect { host.fit(1, 1); host.setTouchRect(androidx.compose.ui.geometry.Rect.Zero) }
         return
     }
 
@@ -162,11 +180,16 @@ fun IslandUi(
     }
 }
 
+private data class Face(val mode: Mode, val id: String?)
+
+private fun Mode.rank() = when (this) { Mode.IDLE -> 0; Mode.COMPACT -> 1; Mode.PEEK -> 2; Mode.EXPANDED -> 3 }
+
 @Composable
 private fun IslandContent(state: IslandState, host: IslandHost, preview: Boolean, scale: Float, maxWidthDp: Float?) {
     val s = DynaApp.prefs
     val ctx = LocalContext.current
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val dn = LocalDensity.current
 
     val ordered = state.ordered()
     val primary = ordered.firstOrNull()
@@ -179,22 +202,22 @@ private fun IslandContent(state: IslandState, host: IslandHost, preview: Boolean
         state.spotlightId != null && primary.id == state.spotlightId -> Mode.PEEK
         else -> Mode.COMPACT
     }
-    // Grow the window a beat BEFORE the island starts growing, so the system isn't busy resizing it mid-animation.
+    // Resizing (overlay-permission) hosts: grow the window a beat before the island grows.
     var shownMode by remember { mutableStateOf(targetMode) }
-    val gateDn = LocalDensity.current
     LaunchedEffect(targetMode) {
-        if (!preview && targetMode == Mode.EXPANDED && shownMode != Mode.EXPANDED) {
+        if (!preview && !host.canvas && targetMode == Mode.EXPANDED && shownMode != Mode.EXPANDED) {
             host.reserve(
-                with(gateDn) { (s.expandedW + 40f).dp.roundToPx() },
-                with(gateDn) { (Env.pillTopDp / scale + 440f).dp.roundToPx() },
+                with(dn) { (s.expandedW + 40f).dp.roundToPx() },
+                with(dn) { (Env.pillTopDp / scale + 460f).dp.roundToPx() },
             )
             delay(48)
         }
         shownMode = targetMode
     }
-    val mode = shownMode
+    val mode = if (host.canvas || preview) targetMode else shownMode
     val merged = mode == Mode.COMPACT && mediaAct != null && timerAct != null
     val pillTop = if (preview) 0f else Env.pillTopDp / scale
+    val offX = if (host.canvas && !preview) Env.pillOffsetXdp / scale else 0f
 
     // Hidden-when-idle: the camera hole stays tappable. A tap brings the pill back for a few seconds, a swipe down opens it.
     var revealed by remember { mutableStateOf(false) }
@@ -209,16 +232,20 @@ private fun IslandContent(state: IslandState, host: IslandHost, preview: Boolean
         }
     }
     if (primary == null && !state.expanded && s.idleMode == "HIDDEN" && !preview && !revealed) {
-        val dn0 = LocalDensity.current
         val zoneW = 84f
         val zoneH = pillTop + 46f
-        LaunchedEffect(Unit) {
-            host.reserve(with(dn0) { (zoneW + 12f).dp.roundToPx() }, with(dn0) { (zoneH + 6f).dp.roundToPx() })
+        if (!host.canvas) {
+            LaunchedEffect(Unit) {
+                host.reserve(with(dn) { (zoneW + 12f).dp.roundToPx() }, with(dn) { (zoneH + 6f).dp.roundToPx() })
+            }
+            SideEffect { host.fit(with(dn) { (zoneW + 12f).dp.roundToPx() }, with(dn) { (zoneH + 6f).dp.roundToPx() }) }
         }
-        SideEffect { host.fit(with(dn0) { (zoneW + 12f).dp.roundToPx() }, with(dn0) { (zoneH + 6f).dp.roundToPx() }) }
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             Box(
-                Modifier.size(zoneW.dp, zoneH.dp)
+                Modifier
+                    .offset(x = offX.dp)
+                    .size(zoneW.dp, zoneH.dp)
+                    .onGloballyPositioned { host.setTouchRect(it.boundsInWindow()) }
                     .pointerInput(Unit) {
                         detectTapGestures(onTap = {
                             Island.touch(state)
@@ -250,25 +277,25 @@ private fun IslandContent(state: IslandState, host: IslandHost, preview: Boolean
 
     LaunchedEffect(mode) { if (mode != Mode.EXPANDED) host.setFocusable(false) }
 
+    // ---- sizes (dp), all fixed per mode so the morph has exact targets
     val auto = s.autoSize && Env.cutoutHdp > 0f && !preview
     val idleW = if (auto) (Env.cutoutWdp + 18f) / scale else s.idleW.toFloat()
     val idleH = if (auto) (Env.cutoutHdp + 8f) / scale else s.idleH.toFloat()
     val screenMax = (maxWidthDp ?: (Env.screenWdp / scale)) - 12f
-    val wTarget = when (mode) {
-        Mode.IDLE -> idleW
-        Mode.COMPACT -> maxOf(s.compactW.toFloat(), idleW + 66f)
-        Mode.PEEK -> s.expandedW - 24f
-        Mode.EXPANDED -> s.expandedW.toFloat()
-    }.coerceAtMost(screenMax)
-    val hTarget = when (mode) {
-        Mode.IDLE, Mode.COMPACT -> idleH
-        Mode.PEEK -> maxOf(idleH + 30f, 62f)
-        Mode.EXPANDED -> 0f
+    val compactW = maxOf(s.compactW.toFloat(), idleW + 66f).coerceAtMost(screenMax)
+    val peekW = (s.expandedW - 24f).coerceAtMost(screenMax)
+    val peekH = maxOf(idleH + 30f, 62f)
+    val expandedW = s.expandedW.toFloat().coerceAtMost(screenMax)
+    val cornerTarget = run {
+        val roundness = s.roundness / 100f
+        when (mode) {
+            Mode.EXPANDED -> 16f + 22f * roundness
+            Mode.PEEK -> (peekH / 2f) * (0.3f + 0.7f * roundness)
+            else -> (idleH / 2f) * (0.3f + 0.7f * roundness)
+        }
     }
-    val roundness = s.roundness / 100f
-    val cornerTarget = if (mode == Mode.EXPANDED) 16f + 22f * roundness else (hTarget / 2f) * (0.3f + 0.7f * roundness)
-    val spec = spring<Dp>(dampingRatio = s.damping, stiffness = s.stiffness)
-    val corner by animateDpAsState(cornerTarget.dp, spec, label = "corner")
+    val springDp = spring<Dp>(dampingRatio = s.damping, stiffness = s.stiffness)
+    val corner by animateDpAsState(cornerTarget.dp, springDp, label = "corner")
     val shape = RoundedCornerShape(corner)
     val bg = Color(s.bgColor).copy(alpha = s.bgAlpha / 100f)
     val accent = accentOf(primary, s)
@@ -311,158 +338,179 @@ private fun IslandContent(state: IslandState, host: IslandHost, preview: Boolean
                 Gest.UP -> s.gSwipeUp
             }
         }
-        if (g == Gest.LONG) haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-        Actions.run(ctx, s.gesture(raw), if (merged) mediaAct else primary, state, preview)
+        val action = s.gesture(raw)
+        if (action.type != ActionType.NONE) {
+            haptic.performHapticFeedback(
+                if (g == Gest.LONG) androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress
+                else androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove,
+            )
+        }
+        Actions.run(ctx, action, if (merged) mediaAct else primary, state, preview)
     }
     val hasDouble = if (primary == null) s.gesture(s.iDouble).type != ActionType.NONE else s.gesture(s.gDouble).type != ActionType.NONE
+    val hasLong = if (primary == null) s.gesture(s.iLong).type != ActionType.NONE else s.gesture(s.gLong).type != ActionType.NONE
     val doubleLambda: (Offset) -> Unit = { onGesture(Gest.DOUBLE) }
-    val gestureMod = if (mode == Mode.EXPANDED) Modifier else Modifier
-        .pointerInput(hasDouble) {
-            detectTapGestures(
-                onTap = { onGesture(Gest.TAP) },
-                onDoubleTap = if (hasDouble) doubleLambda else null,
-                onLongPress = { onGesture(Gest.LONG) },
-            )
-        }
-        .pointerInput(Unit) {
-            var dx = 0f
-            var dy = 0f
-            var fired = false
-            val pull = 12.dp.toPx()
-            val flick = 22.dp.toPx()
-            detectDragGestures(
-                onDragStart = { dx = 0f; dy = 0f; fired = false },
-                onDragEnd = {
-                    if (!fired && maxOf(kotlin.math.abs(dx), kotlin.math.abs(dy)) >= flick) {
-                        if (kotlin.math.abs(dx) > kotlin.math.abs(dy)) onGesture(if (dx < 0) Gest.LEFT else Gest.RIGHT)
-                        else onGesture(if (dy > 0) Gest.DOWN else Gest.UP)
-                    }
-                },
-                onDragCancel = {},
-                onDrag = { change, amount ->
-                    change.consume()
-                    dx += amount.x
-                    dy += amount.y
-                    // pulling down opens right away, no need to lift your finger
-                    if (!fired && dy > pull && dy > kotlin.math.abs(dx) * 1.2f) {
-                        fired = true
-                        onGesture(Gest.DOWN)
+    val longLambda: (Offset) -> Unit = { onGesture(Gest.LONG) }
+    val expanded = mode == Mode.EXPANDED
+    val gestureMod = if (expanded) {
+        // swipe up anywhere on the open island closes it
+        Modifier.pointerInput(Unit) {
+            var total = 0f
+            val need = 24.dp.toPx()
+            detectVerticalDragGestures(
+                onDragStart = { total = 0f },
+                onDragEnd = { total = 0f },
+                onDragCancel = { total = 0f },
+                onVerticalDrag = { change, dy ->
+                    total += dy
+                    if (total < -need) {
+                        change.consume()
+                        total = 0f
+                        Island.setExpanded(state, false)
                     }
                 },
             )
         }
+    } else {
+        Modifier
+            .pointerInput(hasDouble, hasLong) {
+                detectTapGestures(
+                    onTap = { onGesture(Gest.TAP) },
+                    onDoubleTap = if (hasDouble) doubleLambda else null,
+                    onLongPress = if (hasLong) longLambda else null,
+                )
+            }
+            .pointerInput(Unit) {
+                var dx = 0f
+                var dy = 0f
+                var fired = false
+                val pull = 10.dp.toPx()
+                val flick = 22.dp.toPx()
+                detectDragGestures(
+                    onDragStart = { dx = 0f; dy = 0f; fired = false },
+                    onDragEnd = {
+                        if (!fired && maxOf(kotlin.math.abs(dx), kotlin.math.abs(dy)) >= flick) {
+                            if (kotlin.math.abs(dx) > kotlin.math.abs(dy)) onGesture(if (dx < 0) Gest.LEFT else Gest.RIGHT)
+                            else onGesture(if (dy > 0) Gest.DOWN else Gest.UP)
+                        }
+                    },
+                    onDragCancel = {},
+                    onDrag = { change, amount ->
+                        change.consume()
+                        dx += amount.x
+                        dy += amount.y
+                        // pulling down opens right away, no need to lift your finger
+                        if (!fired && dy > pull && dy > kotlin.math.abs(dx) * 1.2f) {
+                            fired = true
+                            onGesture(Gest.DOWN)
+                        }
+                    },
+                )
+            }
+    }
 
-    val showBubble = mode == Mode.COMPACT && s.bubble && ordered.size > 1
-    val bubbleExtra by animateDpAsState(if (showBubble) (idleH + 6f).dp else 0.dp, spec, label = "bubble")
+    val showBubble = mode == Mode.COMPACT && s.bubble && ordered.size > 1 && !merged
+    val bubbleExtra by animateDpAsState(if (showBubble) (idleH + 6f).dp else 0.dp, springDp, label = "bubble")
 
-    // The window is sized ahead of every animation and tightened afterwards, so Android never has to
-    // re-layout the window on each frame. This is what keeps the motion smooth.
-    val dn = LocalDensity.current
-    if (!preview) {
-        LaunchedEffect(mode, wTarget, showBubble, hTarget) {
-            val w = with(dn) { (wTarget + (if (showBubble) idleH + 6f else 0f) + 40f).dp.roundToPx() }
-            val h = with(dn) { (pillTop + (if (mode == Mode.EXPANDED) 440f else maxOf(hTarget, 40f) + 30f)).dp.roundToPx() }
+    // Resizing hosts only: size the window ahead of the animation, tighten it afterwards.
+    if (!preview && !host.canvas) {
+        LaunchedEffect(mode, showBubble) {
+            val w = with(dn) { (expandedW.coerceAtLeast(compactW) + (if (showBubble) idleH + 6f else 0f) + 40f).dp.roundToPx() }
+            val h = with(dn) { (pillTop + (if (mode == Mode.EXPANDED) 460f else maxOf(peekH, 40f) + 30f)).dp.roundToPx() }
             host.reserve(w, h)
         }
     }
     val pad = with(dn) { 8.dp.roundToPx() }
 
-    Box(if (preview) Modifier else Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-    Row(
-        Modifier.onSizeChanged { if (!preview) host.fit(it.width + pad * 2, it.height + pad) },
-        verticalAlignment = Alignment.Top,
-    ) {
-        Spacer(Modifier.width(bubbleExtra))
-        Box(
-            Modifier
-                .then(gestureMod)
-                .padding(
-                    start = if (mode == Mode.EXPANDED) 0.dp else 12.dp,
-                    end = if (mode == Mode.EXPANDED) 0.dp else 12.dp,
-                    bottom = if (mode == Mode.EXPANDED) 0.dp else 12.dp,
-                ),
-        ) {
-        Box(
-            Modifier
-                .padding(top = pillTop.dp)
-                .clip(shape)
-                .background(bg)
-                .then(borderMod)
-                .then(
-                    if (mode == Mode.EXPANDED) {
-                        Modifier.pointerInput(Unit) {
-                            var total = 0f
-                            val need = 26.dp.toPx()
-                            detectVerticalDragGestures(
-                                onDragStart = { total = 0f },
-                                onDragEnd = { total = 0f },
-                                onDragCancel = { total = 0f },
-                                onVerticalDrag = { change, dy ->
-                                    total += dy
-                                    if (total < -need) {
-                                        change.consume()
-                                        total = 0f
-                                        Island.setExpanded(state, false)
-                                    }
-                                },
-                            )
-                        }
-                    } else {
-                        Modifier
-                    },
-                )
-                .animateContentSize(spring<IntSize>(dampingRatio = s.damping, stiffness = s.stiffness))
-                .width(wTarget.dp)
-                .then(if (mode == Mode.EXPANDED) Modifier else Modifier.height(hTarget.dp))
-                .pointerInput(Unit) {
-                    awaitPointerEventScope {
-                        while (true) {
-                            awaitPointerEvent(PointerEventPass.Initial)
-                            Island.touch(state)
-                        }
-                    }
-                }
-        ) {
-            val key = if (mode == Mode.EXPANDED) Pair(mode, null as String?) else Pair(mode, if (merged) "merged" else primary?.id)
-            Crossfade(targetState = key, animationSpec = tween(110), label = "content") { k ->
-                when (k.first) {
-                    Mode.IDLE -> Spacer(Modifier.fillMaxSize())
-                    Mode.COMPACT -> if (k.second == "merged" && mediaAct != null && timerAct != null) {
-                        MergedCompact(mediaAct, timerAct, s)
-                    } else {
-                        val a = state.activities.firstOrNull { it.id == k.second }
-                        if (a != null) CompactContent(a, accentOf(a, s), s) else Spacer(Modifier.fillMaxSize())
-                    }
-                    Mode.PEEK -> {
-                        val a = state.activities.firstOrNull { it.id == k.second }
-                        if (a != null) PeekContent(a, accentOf(a, s), s) else Spacer(Modifier.fillMaxSize())
-                    }
-                    Mode.EXPANDED -> Column {
-                        // keep the content clear of the camera hole
-                        val camInset = if (preview || Env.cutoutBottomDp <= 0f) 0f
-                        else ((Env.cutoutBottomDp - 8f) - Env.pillTopDp).coerceAtLeast(0f) / scale + 3f
-                        Spacer(Modifier.height(camInset.dp))
-                        ExpandedContent(state, host, preview)
-                    }
-                }
-            }
-        }
-        }
-        Box(Modifier.width(bubbleExtra).padding(top = pillTop.dp).height(idleH.dp)) {
-            val second = ordered.getOrNull(1)
-            if (showBubble && second != null) {
-                Box(
-                    Modifier
-                        .padding(start = 6.dp)
-                        .fillMaxSize()
-                        .clip(CircleShape)
-                        .background(bg)
-                        .tap { Island.touch(state); state.selectedId = second.id; state.spotlightId = null },
-                    contentAlignment = Alignment.Center,
-                ) { LeadingGlyph(second, accentOf(second, s), 20.dp) }
-            }
-        }
+    val face = when (mode) {
+        Mode.EXPANDED -> Face(mode, null)
+        Mode.IDLE -> Face(mode, null)
+        else -> Face(mode, if (merged) "merged" else primary?.id)
     }
+    val slop = if (expanded) 0.dp else 14.dp
+
+    Box(if (preview) Modifier else Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Row(
+            Modifier
+                .offset(x = offX.dp)
+                .onSizeChanged { if (!preview && !host.canvas) host.fit(it.width + pad * 2, it.height + pad) }
+                .onGloballyPositioned { if (!preview) host.setTouchRect(it.boundsInWindow()) },
+            verticalAlignment = Alignment.Top,
+        ) {
+            Spacer(Modifier.width(bubbleExtra))
+            // invisible touch margin around the pill, reaching up to the top edge of the screen
+            Box(Modifier.then(gestureMod).padding(start = slop, end = slop, bottom = slop)) {
+                AnimatedContent(
+                    targetState = face,
+                    modifier = Modifier
+                        .padding(top = pillTop.dp)
+                        .clip(shape)
+                        .background(bg)
+                        .then(borderMod)
+                        .pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    awaitPointerEvent(PointerEventPass.Initial)
+                                    Island.touch(state)
+                                }
+                            }
+                        },
+                    contentAlignment = Alignment.TopCenter,
+                    transitionSpec = {
+                        val grow = targetState.mode.rank() > initialState.mode.rank()
+                        val same = targetState.mode == initialState.mode
+                        val origin = TransformOrigin(0.5f, 0f)
+                        val enter = fadeIn(tween(if (grow) 200 else 150, delayMillis = if (grow) 70 else if (same) 0 else 40)) +
+                            scaleIn(tween(320, easing = FastOutSlowInEasing), initialScale = if (grow) 0.9f else if (same) 0.96f else 1.06f, transformOrigin = origin)
+                        val exit = fadeOut(tween(if (grow) 90 else 110)) +
+                            scaleOut(tween(220, easing = FastOutSlowInEasing), targetScale = if (grow) 1.06f else 0.9f, transformOrigin = origin)
+                        (enter togetherWith exit).using(
+                            SizeTransform(clip = true) { _, _ ->
+                                spring(dampingRatio = s.damping, stiffness = s.stiffness, visibilityThreshold = IntSize.VisibilityThreshold)
+                            },
+                        )
+                    },
+                    label = "island",
+                ) { f ->
+                    when (f.mode) {
+                        Mode.IDLE -> Spacer(Modifier.size(idleW.dp, idleH.dp))
+                        Mode.COMPACT -> Box(Modifier.size(compactW.dp, idleH.dp)) {
+                            if (f.id == "merged" && mediaAct != null && timerAct != null) {
+                                MergedCompact(mediaAct, timerAct, s)
+                            } else {
+                                val a = state.activities.firstOrNull { it.id == f.id }
+                                if (a != null) CompactContent(a, accentOf(a, s), s)
+                            }
+                        }
+                        Mode.PEEK -> Box(Modifier.size(peekW.dp, peekH.dp)) {
+                            val a = state.activities.firstOrNull { it.id == f.id }
+                            if (a != null) PeekContent(a, accentOf(a, s), s)
+                        }
+                        Mode.EXPANDED -> Column(Modifier.width(expandedW.dp)) {
+                            // keep the content clear of the camera hole
+                            val camInset = if (preview || Env.cutoutBottomDp <= 0f) 0f
+                            else ((Env.cutoutBottomDp - 8f) - Env.pillTopDp).coerceAtLeast(0f) / scale + 3f
+                            Spacer(Modifier.height(camInset.dp))
+                            ExpandedContent(state, host, preview)
+                        }
+                    }
+                }
+            }
+            Box(Modifier.width(bubbleExtra).padding(top = pillTop.dp).height(idleH.dp)) {
+                val second = ordered.getOrNull(1)
+                if (showBubble && second != null) {
+                    Box(
+                        Modifier
+                            .padding(start = 6.dp)
+                            .fillMaxSize()
+                            .clip(CircleShape)
+                            .background(bg)
+                            .tap { Island.touch(state); state.selectedId = second.id; state.spotlightId = null },
+                        contentAlignment = Alignment.Center,
+                    ) { LeadingGlyph(second, accentOf(second, s), 20.dp) }
+                }
+            }
+        }
     }
 }
 
@@ -689,7 +737,9 @@ private fun PeekContent(a: IslandActivity, accent: Color, s: Prefs) {
 private fun ExpandedContent(state: IslandState, host: IslandHost, preview: Boolean) {
     val s = DynaApp.prefs
     val ctx = LocalContext.current
-    val list = state.sorted()
+    // quick system blips (ringer, Bluetooth, DND...) are not worth a page of their own
+    val all = state.sorted()
+    val list = all.filter { !(it.kind == Kind.SYSTEM && it.expiresAt > 0L && !it.alert) }.ifEmpty { all }
     if (list.isEmpty()) { QuickPanel(state, preview); return }
     val listNow by rememberUpdatedState(list)
     val startIdx = list.indexOfFirst { it.id == (state.selectedId ?: state.spotlightId) }.coerceAtLeast(0)
