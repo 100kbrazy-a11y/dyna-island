@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- the island -->
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M34,42 h40 a8,8 0 0 1 8,8 v0 a8,8 0 0 1 -8,8 h-40 a8,8 0 0 1 -8,-8 v0 a8,8 0 0 1 8,-8 z" />
+    <!-- the camera dot -->
+    <path
+        android:fillColor="#FF2C2C34"
+        android:pathData="M54,50 m-3.5,0 a3.5,3.5 0 1 0 7,0 a3.5,3.5 0 1 0 -7,0" />
+    <!-- live indicator -->
+    <path
+        android:fillColor="#FF34C759"
+        android:pathData="M69,50 m-2.5,0 a2.5,2.5 0 1 0 5,0 a2.5,2.5 0 1 0 -5,0" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M37,48 h8 a2,2 0 0 1 0,4 h-8 a2,2 0 0 1 0,-4 z" />
+</vector>

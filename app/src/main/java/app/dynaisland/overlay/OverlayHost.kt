@@ -1,0 +1,192 @@
+package app.dynaisland.overlay
+
+import android.content.Context
+import android.graphics.PixelFormat
+import android.graphics.Rect
+import android.os.Build
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import androidx.compose.ui.platform.ComposeView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.ViewTreeLifecycleOwner
+import androidx.lifecycle.ViewTreeViewModelStoreOwner
+import androidx.savedstate.SavedStateRegistry
+import androidx.savedstate.SavedStateRegistryController
+import androidx.savedstate.SavedStateRegistryOwner
+import androidx.savedstate.ViewTreeSavedStateRegistryOwner
+import app.dynaisland.DynaApp
+import app.dynaisland.engine.Env
+import app.dynaisland.engine.Island
+import app.dynaisland.ui.IslandHost
+import app.dynaisland.ui.IslandUi
+import kotlin.math.abs
+
+/** Lifecycle needed so Compose can run inside a WindowManager window owned by a Service. */
+class HostLifecycle : LifecycleOwner, SavedStateRegistryOwner, ViewModelStoreOwner {
+    private val reg = LifecycleRegistry(this)
+    private val ssc = SavedStateRegistryController.create(this)
+    private val store = ViewModelStore()
+
+    init {
+        ssc.performAttach()
+        ssc.performRestore(null)
+    }
+
+    override val lifecycle: Lifecycle get() = reg
+    override val savedStateRegistry: SavedStateRegistry get() = ssc.savedStateRegistry
+    override val viewModelStore: ViewModelStore get() = store
+
+    fun start() {
+        reg.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
+        reg.handleLifecycleEvent(Lifecycle.Event.ON_START)
+        reg.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+    }
+
+    fun stop() {
+        reg.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
+        reg.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
+        reg.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+        store.clear()
+    }
+}
+
+/** Puts the island in a window above every app. */
+class OverlayHost(private val ctx: Context, private val windowType: Int) {
+    private val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+    private var view: ComposeView? = null
+    private var lp: WindowManager.LayoutParams? = null
+    private var lifecycleOwner: HostLifecycle? = null
+    private var focusable = false
+
+    val isShown: Boolean get() = view != null
+
+    private val host = object : IslandHost {
+        override fun setFocusable(focusable: Boolean) = this@OverlayHost.setFocusable(focusable)
+    }
+
+    fun show() {
+        if (view != null) return
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            windowType,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
+                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= 30) {
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            } else {
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+            title = "DynaIsland"
+        }
+        val owner = HostLifecycle()
+        val v = ComposeView(ctx).apply {
+            ViewTreeLifecycleOwner.set(this, owner)
+            ViewTreeSavedStateRegistryOwner.set(this, owner)
+            ViewTreeViewModelStoreOwner.set(this, owner)
+            setContent { IslandUi(state = Island.state, host = host) }
+            setOnTouchListener { _, e ->
+                if (e.action == MotionEvent.ACTION_OUTSIDE) Island.setExpanded(false)
+                false
+            }
+        }
+        owner.start()
+        try {
+            wm.addView(v, params)
+        } catch (t: Throwable) {
+            owner.stop()
+            return
+        }
+        lifecycleOwner = owner
+        view = v
+        lp = params
+        focusable = false
+        refreshGeometry()
+        v.postDelayed({ refreshGeometry() }, 500)
+    }
+
+    fun hide() {
+        val v = view ?: return
+        try { wm.removeViewImmediate(v) } catch (_: Throwable) {}
+        lifecycleOwner?.stop()
+        lifecycleOwner = null
+        view = null
+        lp = null
+    }
+
+    fun setFocusable(f: Boolean) {
+        val v = view ?: return
+        val p = lp ?: return
+        if (f == focusable) return
+        focusable = f
+        p.flags = if (f) {
+            p.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+        } else {
+            p.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        }
+        p.softInputMode = if (f) WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING else WindowManager.LayoutParams.SOFT_INPUT_ADJUST_UNSPECIFIED
+        try { wm.updateViewLayout(v, p) } catch (_: Throwable) {}
+    }
+
+    /** Re-read screen / cut-out info and place the window. Call after rotation or settings changes. */
+    fun refreshGeometry() {
+        val v = view ?: return
+        val p = lp ?: return
+        val dm = ctx.resources.displayMetrics
+        val density = dm.density
+        Env.landscape = ctx.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        Env.screenWdp = dm.widthPixels / density
+
+        val screenW = dm.widthPixels
+        val rects: List<Rect> = try {
+            if (Build.VERSION.SDK_INT >= 30) {
+                wm.currentWindowMetrics.windowInsets.displayCutout?.boundingRects ?: emptyList()
+            } else {
+                v.rootWindowInsets?.displayCutout?.boundingRects ?: emptyList()
+            }
+        } catch (_: Throwable) {
+            emptyList()
+        }
+        val cut = rects.filter { it.top <= 2 && it.width() > 0 && it.height() > 0 }
+            .minByOrNull { abs(it.centerX() - screenW / 2) }
+        if (cut != null) {
+            Env.cutoutWdp = cut.width() / density
+            Env.cutoutHdp = cut.height() / density
+        } else {
+            Env.cutoutWdp = 0f
+            Env.cutoutHdp = 0f
+        }
+
+        val s = DynaApp.prefs
+        val scale = s.scale / 100f
+        val idleHdp = if (s.autoSize && Env.cutoutHdp > 0f) Env.cutoutHdp + 8f else s.idleH.toFloat()
+        var x = (s.offsetX * density).toInt()
+        var y: Int
+        if (cut != null && s.autoAlign) {
+            val dx = cut.centerX() - screenW / 2
+            if (abs(dx) < screenW * 0.2f) x += dx
+            val idlePx = idleHdp * density
+            y = (cut.centerY() - idlePx / 2f).toInt().coerceAtLeast(0)
+        } else {
+            y = (8 * density).toInt()
+        }
+        y += (s.offsetY * density).toInt()
+        if (scale <= 0f) return
+        p.x = x
+        p.y = y
+        try { wm.updateViewLayout(v, p) } catch (_: Throwable) {}
+    }
+}

@@ -1,0 +1,220 @@
+package app.dynaisland.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import org.json.JSONObject
+import kotlin.reflect.KProperty
+
+/** A SharedPreferences-backed value that is also Compose state, so the UI and the live overlay update instantly. */
+@Suppress("UNCHECKED_CAST")
+class Pref<T : Any>(
+    private val sp: SharedPreferences,
+    private val key: String,
+    private val def: T,
+) {
+    private var state: T by mutableStateOf(read())
+
+    private fun read(): T = when (def) {
+        is Boolean -> sp.getBoolean(key, def) as T
+        is Int -> sp.getInt(key, def) as T
+        is Float -> sp.getFloat(key, def) as T
+        is String -> (sp.getString(key, def) ?: def) as T
+        else -> def
+    }
+
+    operator fun getValue(thisRef: Any?, property: KProperty<*>): T = state
+
+    operator fun setValue(thisRef: Any?, property: KProperty<*>, value: T) {
+        state = value
+        val e = sp.edit()
+        when (value) {
+            is Boolean -> e.putBoolean(key, value)
+            is Int -> e.putInt(key, value)
+            is Float -> e.putFloat(key, value)
+            is String -> e.putString(key, value)
+            else -> {}
+        }
+        e.apply()
+    }
+}
+
+data class AppRule(val pkg: String, val enabled: Boolean = true, val accent: Int = 0)
+
+class Prefs(ctx: Context) {
+    private val sp: SharedPreferences = ctx.getSharedPreferences("dyna_settings", Context.MODE_PRIVATE)
+    private fun <T : Any> p(key: String, def: T) = Pref(sp, key, def)
+
+    // ---- general
+    var enabled: Boolean by p("enabled", true)
+    var mode: String by p("mode", "AUTO") // AUTO | ACCESSIBILITY | OVERLAY
+    var startOnBoot: Boolean by p("startOnBoot", true)
+    var haptics: Boolean by p("haptics", true)
+    var onboardingDone: Boolean by p("onboardingDone", false)
+    var allowExternal: Boolean by p("allowExternal", true)
+
+    // ---- position & size
+    var autoAlign: Boolean by p("autoAlign", true)
+    var autoSize: Boolean by p("autoSize", true)
+    var offsetX: Int by p("offsetX", 0)
+    var offsetY: Int by p("offsetY", 0)
+    var idleW: Int by p("idleW", 118)
+    var idleH: Int by p("idleH", 34)
+    var compactW: Int by p("compactW", 224)
+    var expandedW: Int by p("expandedW", 364)
+    var scale: Int by p("scale", 100)
+    var textScale: Int by p("textScale", 100)
+    var idleMode: String by p("idleMode", "MINI") // MINI | HIDDEN
+
+    // ---- style
+    var preset: String by p("preset", "IOS")
+    var bgColor: Int by p("bgColor", 0xFF000000.toInt())
+    var bgAlpha: Int by p("bgAlpha", 100)
+    var roundness: Int by p("roundness", 100)
+    var accentMode: String by p("accentMode", "AUTO") // AUTO | FIXED
+    var accent: Int by p("accent", 0xFF0A84FF.toInt())
+    var borderMode: String by p("borderMode", "NONE") // NONE | ACCENT | GRADIENT
+    var waveform: Boolean by p("waveform", true)
+
+    // ---- motion
+    var damping: Float by p("damping", 0.62f)
+    var stiffness: Float by p("stiffness", 380f)
+    var autoCollapseSec: Int by p("autoCollapseSec", 10)
+    var peekSec: Int by p("peekSec", 5)
+    var bubble: Boolean by p("bubble", true)
+
+    // ---- activities
+    var notifEnabled: Boolean by p("notifEnabled", true)
+    var mediaEnabled: Boolean by p("mediaEnabled", true)
+    var callEnabled: Boolean by p("callEnabled", true)
+    var timerEnabled: Boolean by p("timerEnabled", true)
+    var navEnabled: Boolean by p("navEnabled", true)
+    var progressEnabled: Boolean by p("progressEnabled", true)
+    var chargingEnabled: Boolean by p("chargingEnabled", true)
+    var lowBatteryEnabled: Boolean by p("lowBatteryEnabled", true)
+    var volumeEnabled: Boolean by p("volumeEnabled", false)
+    var ringerEnabled: Boolean by p("ringerEnabled", true)
+    var btEnabled: Boolean by p("btEnabled", true)
+    var airplaneEnabled: Boolean by p("airplaneEnabled", true)
+    var dndEnabled: Boolean by p("dndEnabled", true)
+    var flashEnabled: Boolean by p("flashEnabled", true)
+    var popSilent: Boolean by p("popSilent", false)
+    var showOngoing: Boolean by p("showOngoing", false)
+    var chargingMode: String by p("chargingMode", "BRIEF") // BRIEF | KEEP
+    var timerSound: Boolean by p("timerSound", true)
+    var notifPrivacy: String by p("notifPrivacy", "SHOW") // SHOW | HIDE_TEXT
+    var maxActivities: Int by p("maxActivities", 4)
+    var keepPausedSec: Int by p("keepPausedSec", 45)
+
+    // ---- visibility
+    var hideLandscape: Boolean by p("hideLandscape", true)
+    var hideFullscreen: Boolean by p("hideFullscreen", false)
+    var hideOnHome: Boolean by p("hideOnHome", false)
+    var showOnLock: Boolean by p("showOnLock", true)
+    var hideApps: String by p("hideApps", "")
+
+    // ---- gestures (active activity)
+    var gTap: String by p("gTap", "OPEN_ACTIVITY_APP")
+    var gDouble: String by p("gDouble", "PLAY_PAUSE")
+    var gLong: String by p("gLong", "EXPAND")
+    var gSwipeL: String by p("gSwipeL", "NEXT_ACTIVITY")
+    var gSwipeR: String by p("gSwipeR", "PREV_ACTIVITY")
+    var gSwipeDown: String by p("gSwipeDown", "EXPAND")
+    var gSwipeUp: String by p("gSwipeUp", "DISMISS_CURRENT")
+
+    // ---- gestures (idle pill)
+    var iTap: String by p("iTap", "NONE")
+    var iDouble: String by p("iDouble", "NONE")
+    var iLong: String by p("iLong", "OPEN_SETTINGS")
+    var iSwipeDown: String by p("iSwipeDown", "NOTIFICATIONS")
+
+    // ---- custom controls
+    var showControlsBar: Boolean by p("showControlsBar", true)
+    var controls: String by p("controls", "FLASHLIGHT|\nTIMER_5|\nSCREENSHOT|\nRINGER|\nLOCK_SCREEN|")
+
+    // ---- apps & integrations
+    var appRules: String by p("appRules", "")
+    var trusted: String by p("trusted", "")
+
+    // ---- helpers
+    fun controlItems(): List<ControlItem> = controls.split('\n').mapNotNull { ControlItem.decode(it) }
+    fun setControlItems(list: List<ControlItem>) { controls = list.joinToString("\n") { it.encode() } }
+
+    fun gesture(raw: String): ControlItem = ControlItem.decode(raw) ?: ControlItem(ActionType.NONE)
+
+    fun rules(): Map<String, AppRule> = appRules.lines().mapNotNull { line ->
+        val parts = line.split('|')
+        if (parts.size < 3 || parts[0].isBlank()) null
+        else AppRule(parts[0], parts[1] == "1", parts[2].toIntOrNull() ?: 0)
+    }.associateBy { it.pkg }
+
+    fun rule(pkg: String): AppRule = rules()[pkg] ?: AppRule(pkg)
+
+    fun setRule(r: AppRule) {
+        val m = rules().toMutableMap()
+        if (r.enabled && r.accent == 0) m.remove(r.pkg) else m[r.pkg] = r
+        appRules = m.values.joinToString("\n") { "${it.pkg}|${if (it.enabled) 1 else 0}|${it.accent}" }
+    }
+
+    fun hiddenApps(): Set<String> = hideApps.lines().filter { it.isNotBlank() }.toSet()
+    fun toggleHiddenApp(pkg: String) {
+        val s = hiddenApps().toMutableSet()
+        if (!s.add(pkg)) s.remove(pkg)
+        hideApps = s.joinToString("\n")
+    }
+
+    fun trustedApps(): Set<String> = trusted.lines().filter { it.isNotBlank() }.toSet()
+    fun toggleTrusted(pkg: String) {
+        val s = trustedApps().toMutableSet()
+        if (!s.add(pkg)) s.remove(pkg)
+        trusted = s.joinToString("\n")
+    }
+
+    fun applyPreset(name: String) {
+        preset = name
+        when (name) {
+            "IOS" -> {
+                bgColor = 0xFF000000.toInt(); bgAlpha = 100; roundness = 100; borderMode = "NONE"
+                damping = 0.62f; stiffness = 380f; waveform = true; accentMode = "AUTO"
+            }
+            "HYPER" -> {
+                bgColor = 0xFF08080C.toInt(); bgAlpha = 97; roundness = 100; borderMode = "GRADIENT"
+                damping = 0.72f; stiffness = 520f; waveform = true; accentMode = "AUTO"
+            }
+            "MINIMAL" -> {
+                bgColor = 0xFF000000.toInt(); bgAlpha = 100; roundness = 85; borderMode = "NONE"
+                damping = 0.95f; stiffness = 800f; waveform = false; accentMode = "FIXED"
+            }
+        }
+    }
+
+    /** Backup: every stored value as JSON. */
+    fun exportJson(): String {
+        val o = JSONObject()
+        for ((k, v) in sp.all) o.put(k, v)
+        return o.toString(2)
+    }
+
+    /** Restore from [exportJson]. Returns false if the text is not valid. */
+    fun importJson(text: String): Boolean = try {
+        val o = JSONObject(text)
+        val e = sp.edit()
+        for (k in o.keys()) {
+            when (val v = o.get(k)) {
+                is Boolean -> e.putBoolean(k, v)
+                is Int -> e.putInt(k, v)
+                is Long -> e.putInt(k, v.toInt())
+                is Double -> e.putFloat(k, v.toFloat())
+                is String -> e.putString(k, v)
+            }
+        }
+        e.apply()
+        true
+    } catch (t: Throwable) {
+        false
+    }
+
+    fun reset() { sp.edit().clear().apply() }
+}

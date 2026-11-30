@@ -1,0 +1,156 @@
+package app.dynaisland.engine
+
+import android.app.Notification
+import android.app.NotificationManager
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.os.Bundle
+import android.service.notification.NotificationListenerService
+import android.service.notification.StatusBarNotification
+import androidx.core.graphics.drawable.toBitmap
+import app.dynaisland.DynaApp
+import app.dynaisland.data.ActivityAction
+import app.dynaisland.data.IslandActivity
+import app.dynaisland.data.Kind
+import app.dynaisland.data.Tone
+
+/** Turns Android notifications into live activities: calls, timers, navigation, downloads, messages. */
+object NotificationMapper {
+    class Mapped(val activity: IslandActivity, val spotlight: Boolean)
+
+    private val NEGATIVE = listOf("decline", "reject", "hang", "end call", "dismiss", "stop", "cancel", "delete", "ignore", "refus")
+    private val POSITIVE = listOf("answer", "accept", "pick", "resume", "start")
+
+    private fun tone(label: String): Tone {
+        val l = label.lowercase()
+        return when {
+            NEGATIVE.any { l.contains(it) } -> Tone.BAD
+            POSITIVE.any { l.contains(it) } -> Tone.GOOD
+            else -> Tone.NEUTRAL
+        }
+    }
+
+    private fun importanceOf(svc: NotificationListenerService, sbn: StatusBarNotification): Int = try {
+        val r = NotificationListenerService.Ranking()
+        svc.currentRanking.getRanking(sbn.key, r)
+        r.importance
+    } catch (_: Throwable) {
+        NotificationManager.IMPORTANCE_DEFAULT
+    }
+
+    fun map(ctx: Context, svc: NotificationListenerService, sbn: StatusBarNotification, initial: Boolean): Mapped? {
+        val p = DynaApp.prefs
+        if (!p.enabled) return null
+        val pkg = sbn.packageName
+        if (pkg == ctx.packageName) return null
+        val rule = p.rule(pkg)
+        if (!rule.enabled) return null
+        val n = sbn.notification ?: return null
+        if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return null
+        val extras = n.extras ?: Bundle()
+        if (extras.containsKey(Notification.EXTRA_MEDIA_SESSION)) return null // the music engine handles these
+        if (n.category == Notification.CATEGORY_TRANSPORT) return null
+
+        val cat = n.category ?: ""
+        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+        var text = (extras.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: extras.getCharSequence(Notification.EXTRA_TEXT))?.toString().orEmpty()
+        @Suppress("DEPRECATION")
+        val last = extras.getParcelableArray(Notification.EXTRA_MESSAGES)?.lastOrNull() as? Bundle
+        last?.getCharSequence("text")?.toString()?.let { if (it.isNotBlank()) text = it }
+
+        val chrono = extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER)
+        val countDown = extras.getBoolean("android.chronometerCountDown")
+        val max = extras.getInt(Notification.EXTRA_PROGRESS_MAX)
+        val prog = extras.getInt(Notification.EXTRA_PROGRESS)
+        val indet = extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE)
+        val ongoing = n.flags and Notification.FLAG_ONGOING_EVENT != 0
+
+        val large: Bitmap? = try {
+            n.getLargeIcon()?.loadDrawable(ctx)?.toBitmap(128, 128)
+        } catch (_: Throwable) {
+            null
+        }
+        val appName = AppInfo.label(ctx, pkg)
+        val appIcon = AppInfo.icon(ctx, pkg)
+
+        // actions: up to three buttons + an inline reply
+        val acts = ArrayList<ActivityAction>()
+        var reply: ((String) -> Unit)? = null
+        n.actions?.forEach { act ->
+            val ri = act.remoteInputs
+            if (ri != null && ri.isNotEmpty()) {
+                if (reply == null) reply = { txt -> sendReply(ctx, act, txt) }
+            } else if (acts.size < 3) {
+                val label = act.title?.toString().orEmpty().ifBlank { "Action" }
+                acts.add(ActivityAction(label, tone(label)) { try { act.actionIntent?.send() } catch (_: Throwable) {} })
+            }
+        }
+        val open: () -> Unit = { try { n.contentIntent?.send() } catch (_: Throwable) {} }
+        val id = "n:${sbn.key}"
+        val accent = rule.accent
+
+        fun base(kind: Kind) = IslandActivity(
+            id = id, kind = kind, pkg = pkg, appName = appName,
+            title = title.ifBlank { appName }, text = text,
+            icon = appIcon, art = large, accent = accent,
+            actions = acts, open = open, reply = reply,
+        )
+
+        // ---- calls
+        if (cat == Notification.CATEGORY_CALL) {
+            if (!p.callEnabled) return null
+            val incoming = n.fullScreenIntent != null || !chrono
+            val a = base(Kind.CALL).copy(
+                text = if (incoming) "Incoming call" else "On call",
+                glyph = "📞",
+                timerStart = if (chrono) n.`when` else 0L,
+                alert = incoming && !initial,
+            )
+            return Mapped(a, spotlight = incoming && !initial)
+        }
+        // ---- timers & stopwatches from clock apps
+        if (chrono && p.timerEnabled && (pkg.contains("clock", true) || cat == Notification.CATEGORY_ALARM || cat == "stopwatch" || cat == "timer")) {
+            val a = base(Kind.TIMER).copy(
+                glyph = "⏱️", countDown = countDown,
+                timerEnd = if (countDown) n.`when` else 0L,
+                timerStart = if (countDown) 0L else n.`when`,
+            )
+            return Mapped(a, spotlight = false)
+        }
+        // ---- downloads / uploads
+        if ((max > 0 || indet) && p.progressEnabled) {
+            val a = base(Kind.PROGRESS).copy(
+                glyph = "⬇️", progress = if (max > 0) prog.toFloat() / max else -1f, indeterminate = indet || max <= 0,
+            )
+            return Mapped(a, spotlight = false)
+        }
+        // ---- navigation
+        if ((cat == "navigation" || (pkg == "com.google.android.apps.maps" && ongoing)) && p.navEnabled) {
+            return Mapped(base(Kind.NAV).copy(glyph = "🧭"), spotlight = false)
+        }
+        // ---- everything else: ongoing stuff is skipped by default, normal notifications peek
+        if (ongoing && !p.showOngoing) return null
+        if (!p.notifEnabled || initial) return null
+        if (importanceOf(svc, sbn) <= NotificationManager.IMPORTANCE_LOW && !p.popSilent) return null
+        if (title.isBlank() && text.isBlank()) return null
+        val shown = if (p.notifPrivacy == "HIDE_TEXT") "New notification" else text
+        val a = base(Kind.NOTIF).copy(
+            text = shown, transient = true, reply = if (p.notifPrivacy == "HIDE_TEXT") null else reply,
+        )
+        val old = Island.get(id)
+        return Mapped(a, spotlight = old == null || old.text != shown)
+    }
+
+    private fun sendReply(ctx: Context, act: Notification.Action, text: String) {
+        try {
+            val inputs = act.remoteInputs ?: return
+            val results = Bundle()
+            for (r in inputs) results.putCharSequence(r.resultKey, text)
+            val i = Intent()
+            android.app.RemoteInput.addResultsToIntent(inputs, i, results)
+            act.actionIntent.send(ctx, 0, i)
+        } catch (_: Throwable) {
+        }
+    }
+}
