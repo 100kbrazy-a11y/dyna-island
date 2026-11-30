@@ -78,9 +78,12 @@ object Actions {
             ActionType.PLAY_PAUSE -> MediaWatcher.togglePlayPause()
             ActionType.MEDIA_NEXT -> MediaWatcher.next()
             ActionType.MEDIA_PREV -> MediaWatcher.previous()
-            ActionType.OPEN_SETTINGS -> ctx.startActivity(
-                Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            )
+            ActionType.OPEN_SETTINGS -> {
+                Island.setExpanded(false)
+                ctx.startActivity(
+                    Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                )
+            }
             ActionType.FLASHLIGHT -> Torch.toggle(ctx)
             ActionType.SCREENSHOT ->
                 if (Build.VERSION.SDK_INT >= 28) a11y(ctx, AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT)

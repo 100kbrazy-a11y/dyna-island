@@ -102,7 +102,7 @@ enum class ActionType(
     PLAY_PAUSE("Play / pause music", "⏯️"),
     MEDIA_NEXT("Next track", "⏭️"),
     MEDIA_PREV("Previous track", "⏮️"),
-    OPEN_SETTINGS("Dyna Island settings", "⚙️"),
+    OPEN_SETTINGS("Open Dyna Island settings", "⚙️"),
     FLASHLIGHT("Flashlight", "🔦"),
     SCREENSHOT("Screenshot", "📸", needsA11y = true),
     LOCK_SCREEN("Lock screen", "🔒", needsA11y = true),

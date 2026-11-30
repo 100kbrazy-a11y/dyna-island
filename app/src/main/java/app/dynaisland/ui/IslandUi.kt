@@ -199,6 +199,9 @@ fun IslandUi(
     }
 }
 
+/** The pill's sideways drag (px) and stretch, so things pinned to the camera can stay put. */
+val LocalPillDrag = androidx.compose.runtime.staticCompositionLocalOf<() -> Pair<Float, Float>> { { 0f to 1f } }
+
 private data class Face(val mode: Mode, val id: String?)
 
 private fun Mode.rank() = when (this) { Mode.IDLE -> 0; Mode.COMPACT -> 1; Mode.PEEK -> 2; Mode.EXPANDED -> 3 }
@@ -361,6 +364,8 @@ private fun IslandContent(state: IslandState, host: IslandHost, preview: Boolean
     val scope = rememberCoroutineScope()
     val maxPull = with(dn) { 34.dp.toPx() }
     fun rubber(x: Float): Float = kotlin.math.sign(x) * maxPull * (1f - kotlin.math.exp(-kotlin.math.abs(x) / (maxPull * 1.6f)))
+    // read lazily (only while drawing), so dragging never recomposes the island
+    val dragInfo: () -> Pair<Float, Float> = remember { { dragPx to (1f + kotlin.math.abs(dragPx) / (maxPull * 14f)) } }
     fun springBack() {
         val from = dragPx
         if (from == 0f) return
@@ -383,6 +388,7 @@ private fun IslandContent(state: IslandState, host: IslandHost, preview: Boolean
             var dx = 0f
             var dy = 0f
             var done = false
+            var axis = 0 // 0 = not decided, 1 = sideways, 2 = up/down: once sideways, it can't turn into an open
             while (true) {
                 val ev = awaitPointerEvent()
                 val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
@@ -393,7 +399,9 @@ private fun IslandContent(state: IslandState, host: IslandHost, preview: Boolean
                         val v = vt.calculateVelocity()
                         val ax = kotlin.math.abs(dx)
                         val ay = kotlin.math.abs(dy)
-                        if (!startedOpen) {
+                        if (!startedOpen && axis == 1) {
+                            if (ax > flick) onGesture(if (dx < 0) Gest.LEFT else Gest.RIGHT)
+                        } else if (!startedOpen) {
                             if (dy > 3.dp.toPx() && ay > ax && (v.y > 500f || dy > flick)) onGesture(Gest.DOWN)
                             else if (ax > flick && ax > ay) onGesture(if (dx < 0) Gest.LEFT else Gest.RIGHT)
                             else if (dy < -flick && ay > ax) onGesture(Gest.UP)
@@ -407,7 +415,13 @@ private fun IslandContent(state: IslandState, host: IslandHost, preview: Boolean
                 dx += d.x
                 dy += d.y
                 if (done) { ch.consume(); continue }
-                if (!startedOpen) {
+                if (axis == 0 && (kotlin.math.abs(dx) > pull || kotlin.math.abs(dy) > pull)) {
+                    axis = if (kotlin.math.abs(dx) > kotlin.math.abs(dy)) 1 else 2
+                }
+                if (!startedOpen && axis == 1) {
+                    ch.consume()
+                    if (!hiddenIdle) dragPx = rubber(dx)
+                } else if (!startedOpen) {
                     if (dy > pull && dy > kotlin.math.abs(dx) * 1.1f) {
                         done = true
                         ch.consume()
@@ -470,6 +484,7 @@ private fun IslandContent(state: IslandState, host: IslandHost, preview: Boolean
                         scaleX = 1f + kotlin.math.abs(dragPx) / (maxPull * 14f)
                     },
             ) {
+                CompositionLocalProvider(LocalPillDrag provides dragInfo) {
                 AnimatedContent(
                     targetState = face,
                     modifier = Modifier
@@ -529,6 +544,7 @@ private fun IslandContent(state: IslandState, host: IslandHost, preview: Boolean
                             ExpandedContent(state, host, preview, maxOf(camInset, 40f), gap)
                         }
                     }
+                }
                 }
             }
             Box(Modifier.width(bubbleExtra).padding(top = pillTop.dp).height(idleH.dp)) {
@@ -797,7 +813,13 @@ private fun CameraRing(a: IslandActivity, accent: Color) {
         hsv[2] = (hsv[2] * 1.1f).coerceAtMost(1f)
         Color(android.graphics.Color.HSVToColor(hsv))
     }
-    Canvas(Modifier.fillMaxSize()) {
+    val drag = LocalPillDrag.current
+    // stays put over the camera while the pill is dragged sideways
+    Canvas(Modifier.fillMaxSize().graphicsLayer {
+        val (px, sx) = drag()
+        translationX = -px / sx
+        scaleX = 1f / sx
+    }) {
         val r = holeDp.dp.toPx() / 2f + 3.5.dp.toPx()
         val c = Offset(size.width / 2f, size.height / 2f)
         val w = 2.4.dp.toPx()

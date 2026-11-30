@@ -241,7 +241,9 @@ fun ActionDialog(
         )
         return
     }
+    // settings first, it's the one people look for
     val options = ActionType.values().filter { if (forBar) it.inBar else true }
+        .sortedBy { if (it == ActionType.OPEN_SETTINGS) 0 else 1 }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (forBar) "Add a control" else "Choose an action") },

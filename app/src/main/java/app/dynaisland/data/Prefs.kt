@@ -237,6 +237,12 @@ class Prefs(ctx: Context) {
             keepPausedSec = 300 // paused music stays until the app closes
             schema = 8
         }
+        if (schema < 9) {
+            // press and hold opens Dyna Island's settings (unless you'd set something else)
+            if (gLong == "NONE") gLong = "OPEN_SETTINGS"
+            if (iLong == "NONE") iLong = "OPEN_SETTINGS"
+            schema = 9
+        }
     }
 
     private fun migrateOld() {
