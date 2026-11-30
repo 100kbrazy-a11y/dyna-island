@@ -20,6 +20,30 @@ object NotificationMapper {
     class Mapped(val activity: IslandActivity, val spotlight: Boolean)
 
     private val seenAt = HashMap<String, Long>()
+
+    /** A messaging notification's history (MessagingStyle), or just its title and text. */
+    private fun readMessages(extras: android.os.Bundle, title: String, text: String, posted: Long): List<app.dynaisland.data.ChatLine> {
+        val out = ArrayList<app.dynaisland.data.ChatLine>()
+        try {
+            @Suppress("DEPRECATION")
+            val arr = extras.getParcelableArray(Notification.EXTRA_MESSAGES)
+            if (arr != null) for (o in arr) {
+                val b = o as? android.os.Bundle ?: continue
+                val t = b.getCharSequence("text")?.toString() ?: continue
+                val time = b.getLong("time", posted)
+                var sender = b.getCharSequence("sender")?.toString()
+                if (sender == null && android.os.Build.VERSION.SDK_INT >= 28) {
+                    @Suppress("DEPRECATION")
+                    sender = (b.getParcelable("sender_person") as? android.app.Person)?.name?.toString()
+                }
+                // messages with no sender are the phone owner's own replies
+                out += app.dynaisland.data.ChatLine(sender ?: "You", t, time, me = sender == null)
+            }
+        } catch (_: Throwable) {
+        }
+        if (out.isEmpty() && text.isNotBlank()) out += app.dynaisland.data.ChatLine(title, text, posted)
+        return out
+    }
     private val totals = HashMap<String, Long>()
 
     private class Chrono(val base: Long, val countDown: Boolean, val text: String)
@@ -252,11 +276,27 @@ object NotificationMapper {
         if (!p.notifEnabled || initial) return null
         if (importanceOf(svc, sbn) <= NotificationManager.IMPORTANCE_LOW && !p.popSilent) return null
         if (title.isBlank() && text.isBlank()) return null
-        val shown = if (p.notifPrivacy == "HIDE_TEXT") "New notification" else text
+        val hide = p.notifPrivacy == "HIDE_TEXT"
+        // one entry per conversation: new messages from the same chat stack instead of piling up
+        val conv = n.shortcutId?.takeIf { it.isNotBlank() }
+            ?: extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()
+            ?: title
+        val sid = "chat:$pkg:$conv"
+        val prev = Island.get(sid)
+        val incoming = if (hide) emptyList() else readMessages(extras, title, text, sbn.postTime)
+        val lines = (prev?.messages.orEmpty() + incoming)
+            .distinctBy { Triple(it.time / 1000, it.sender, it.text) }
+            .sortedBy { it.time }
+            .takeLast(8)
+        val shown = if (hide) "New notification" else (lines.lastOrNull()?.text ?: text)
         val a = base(Kind.NOTIF).copy(
-            text = shown, transient = true, reply = if (p.notifPrivacy == "HIDE_TEXT") null else reply,
+            id = sid,
+            text = shown,
+            messages = lines,
+            transient = !p.keepNotifs,
+            reply = if (hide) null else reply,
         )
-        return Mapped(a, spotlight = old == null || old.text != shown)
+        return Mapped(a, spotlight = prev == null || prev.text != shown)
     }
 
     /** Does exactly what tapping the real notification does: opens the chat/screen it points to, then clears it if it auto-cancels. */

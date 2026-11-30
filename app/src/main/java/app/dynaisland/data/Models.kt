@@ -65,7 +65,12 @@ data class IslandActivity(
     val open: (() -> Unit)? = null,
     val reply: ((String) -> Unit)? = null,
     val media: MediaData? = null,
+    /** A conversation's recent messages, oldest first (messaging notifications stack into one entry). */
+    val messages: List<ChatLine> = emptyList(),
 )
+
+/** One message in a stacked conversation. */
+data class ChatLine(val sender: String, val text: String, val time: Long, val me: Boolean = false)
 
 /** One configurable control or gesture binding: an action plus an optional parameter (package name, URL...). */
 data class ControlItem(val type: ActionType, val param: String = "") {

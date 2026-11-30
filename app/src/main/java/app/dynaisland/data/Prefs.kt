@@ -61,6 +61,8 @@ class Prefs(ctx: Context) {
     var realViz: Boolean by p("realViz", true)
     /** Without perfect mode: tuck banners away by snoozing them (they come back to the shade later). Off by default. */
     var tuckBanners: Boolean by p("tuckBanners", false)
+    /** Notifications stay in the island until you pop them (hold one in the open island). */
+    var keepNotifs: Boolean by p("keepNotifs", true)
     var hideMinutes: Int by p("hideMinutes", 2)
 
     // ---- position & size

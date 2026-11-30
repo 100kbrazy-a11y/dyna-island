@@ -37,6 +37,13 @@ class IslandNotificationService : NotificationListenerService() {
     /** key -> when the snooze ends. Used so a snoozed message stays on the island and doesn't peek twice. */
     private val snoozed = HashMap<String, Long>()
 
+    /** Pops an entry: removes it from the island and clears its notifications from the shade too. */
+    fun pop(id: String) {
+        val keys = feeds.remove(id) ?: if (id.startsWith("n:")) mutableSetOf(id.removePrefix("n:")) else mutableSetOf()
+        Island.remove(id)
+        if (keys.isNotEmpty()) try { cancelNotifications(keys.toTypedArray()) } catch (_: Throwable) {}
+    }
+
     /** island id -> notification keys feeding it (clock apps can post more than one notification per timer) */
     private val feeds = HashMap<String, MutableSet<String>>()
 
@@ -84,10 +91,10 @@ class IslandNotificationService : NotificationListenerService() {
         } ?: return
         if (m.activity.kind == app.dynaisland.data.Kind.TIMER && sbn.packageName.contains("clock", true)) {
             // one island entry per clock app, however many notifications it posts for the same timer
-            val id = "clock:${sbn.packageName}"
-            feeds.getOrPut(id) { HashSet() }.add(sbn.key)
-            m = NotificationMapper.Mapped(m.activity.copy(id = id), m.spotlight)
+            m = NotificationMapper.Mapped(m.activity.copy(id = "clock:${sbn.packageName}"), m.spotlight)
         }
+        // remember which shade notifications feed each island entry (stacked chats, clock timers)
+        if (m.activity.id != "n:${sbn.key}") feeds.getOrPut(m.activity.id) { HashSet() }.add(sbn.key)
         val now = System.currentTimeMillis()
         val until = snoozed[sbn.key]
         if (until != null) {

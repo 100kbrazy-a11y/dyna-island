@@ -325,7 +325,8 @@ fun ActivitiesScreen(back: () -> Unit) {
             SwitchRow("Timers", "Clock app timers and the island's own", "⏱️", s.timerEnabled) { s.timerEnabled = it }; Divider()
             SwitchRow("Navigation", "Turn-by-turn from maps", "🧭", s.navEnabled) { s.navEnabled = it }; Divider()
             SwitchRow("Downloads & progress", "Anything with a progress bar", "⬇️", s.progressEnabled) { s.progressEnabled = it }; Divider()
-            SwitchRow("Notifications", "Messages and alerts peek in the island", "💬", s.notifEnabled) { s.notifEnabled = it }
+            SwitchRow("Notifications", "Messages and alerts peek in the island", "💬", s.notifEnabled) { s.notifEnabled = it }; Divider()
+            SwitchRow("Keep until popped", "Notifications stay in the island until you open them, or hold one in the open island until it pops. Messages from the same chat stack together.", "📌", s.keepNotifs) { s.keepNotifs = it }
         }
         Card("System") {
             SwitchRow("Charging", null, "⚡", s.chargingEnabled) { s.chargingEnabled = it }; Divider()
@@ -712,6 +713,11 @@ private fun PopupsRows() {
         else "Needs perfect mode (below) to work properly.",
         "🙈", s.hidePopups,
     ) { s.hidePopups = it; app.dynaisland.engine.Popups.sync(ctx) }
+    if (perfect) {
+        Divider()
+        val off = try { android.provider.Settings.Global.getInt(ctx.contentResolver, "heads_up_notifications_enabled", 1) == 0 } catch (_: Throwable) { false }
+        Row2("Perfect mode: unlocked", if (off) "System banners are switched off right now." else "System banners are on right now (the island is hidden or this switch is off).", "✅")
+    }
     if (!perfect) {
         Divider()
         Row2(

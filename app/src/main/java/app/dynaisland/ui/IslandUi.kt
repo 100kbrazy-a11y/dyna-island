@@ -43,6 +43,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.foundation.layout.sizeIn
@@ -221,6 +224,80 @@ fun IslandUi(
     }
 }
 
+/**
+ * Quick tap = open. Press and hold a notification: it shrinks and buzzes harder and harder, then pops
+ * (gone from the island and the shade). Let go early and it springs back. Moving the finger cancels.
+ */
+@Composable
+private fun Modifier.popOrOpen(a: IslandActivity, view: android.view.View, onOpen: () -> Unit, onPop: () -> Unit): Modifier {
+    val scope = rememberCoroutineScope()
+    val hold = remember(a.id) { androidx.compose.animation.core.Animatable(0f) }
+    val burst = remember(a.id) { androidx.compose.animation.core.Animatable(0f) }
+    val canPop = a.kind == Kind.NOTIF
+    val open by rememberUpdatedState(onOpen)
+    val pop by rememberUpdatedState(onPop)
+    return this
+        .graphicsLayer {
+            val h = hold.value
+            val b = burst.value
+            val k = 1f - 0.14f * h + 0.18f * b
+            scaleX = k; scaleY = k
+            alpha = 1f - b
+            // the shiver gets stronger as it gets closer to popping
+            translationX = if (h > 0f && b == 0f) kotlin.math.sin(h * 90f) * 2.2f * h * density else 0f
+        }
+        .pointerInput(a.id) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                var popped = false
+                var job: kotlinx.coroutines.Job? = null
+                if (canPop) job = scope.launch {
+                    delay(220)
+                    var step = 0
+                    hold.animateTo(1f, tween(800, easing = LinearEasing)) {
+                        val n = (value * 8).toInt()
+                        if (n > step) { step = n; if (n % 2 == 0) Haptics.click(view) else Haptics.tick(view) }
+                    }
+                    popped = true
+                    Haptics.heavy(view)
+                    burst.animateTo(1f, tween(150, easing = FastOutSlowInEasing))
+                    pop()
+                }
+                var moved = false
+                while (true) {
+                    val ev = awaitPointerEvent()
+                    val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                    if (!moved && (ch.isConsumed || (ch.position - down.position).getDistance() > viewConfiguration.touchSlop)) {
+                        moved = true
+                        if (!popped) { job?.cancel(); scope.launch { hold.animateTo(0f, spring(dampingRatio = 0.6f, stiffness = 700f)) } }
+                    }
+                    if (!ch.pressed) {
+                        if (!popped) {
+                            job?.cancel()
+                            if (!moved && ch.uptimeMillis - down.uptimeMillis <= 300) {
+                                Haptics.click(view)
+                                open()
+                            }
+                            scope.launch { hold.animateTo(0f, spring(dampingRatio = 0.45f, stiffness = 600f)) }
+                        }
+                        break
+                    }
+                }
+            }
+        }
+}
+
+/** A sweep gradient turned by [deg] degrees around [c]. */
+fun rotatedSweep(colors: List<Color>, deg: Float, c: Offset): Brush = object : androidx.compose.ui.graphics.ShaderBrush() {
+    override fun createShader(size: Size): androidx.compose.ui.graphics.Shader =
+        android.graphics.SweepGradient(c.x, c.y, colors.map { it.toArgb() }.toIntArray(), null).apply {
+            setLocalMatrix(android.graphics.Matrix().apply { setRotate(deg, c.x, c.y) })
+        }
+}
+
+/** The border's colours and current spin, so the camera ring can paint with exactly the same gradient. */
+val LocalRingPaint = androidx.compose.runtime.staticCompositionLocalOf<() -> Pair<List<Color>, Float>?> { { null } }
+
 /** The pill's sideways drag (px) and stretch, so things pinned to the camera can stay put. */
 val LocalPillDrag = androidx.compose.runtime.staticCompositionLocalOf<() -> Pair<Float, Float>> { { 0f to 1f } }
 
@@ -317,21 +394,33 @@ private fun IslandContent(state: IslandState, host: IslandHost, preview: Boolean
     val bg = Color(s.bgColor).copy(alpha = s.bgAlpha / 100f * shownA)
     val accent = accentOf(primary, s)
 
-    val borderMod = if (hiddenIdle) Modifier else when (s.borderMode) {
-        "ACCENT" -> Modifier.border(1.5.dp, accent.copy(alpha = 0.85f), shape)
-        "GRADIENT" -> Modifier.border(
-            1.5.dp,
-            Brush.sweepGradient(
-                if (s.systemColors && Env.systemAccent() != null) {
-                    listOf(accent, Env.systemAccent(3) ?: accent, Env.systemAccent(2) ?: accent, accent)
-                } else {
-                    listOf(accent, Color(0xFFBF5AF2), Color(0xFF0A84FF), accent)
-                },
-            ),
-            shape,
-        )
-        else -> Modifier
+    // border colours, shared with the camera ring so both match exactly
+    val ringColors: List<Color>? = when (s.borderMode) {
+        "ACCENT" -> listOf(accent.copy(alpha = 0.85f), accent.copy(alpha = 0.85f))
+        "GRADIENT" -> if (s.systemColors && Env.systemAccent() != null) {
+            listOf(accent, Env.systemAccent(3) ?: accent, Env.systemAccent(2) ?: accent, accent)
+        } else {
+            listOf(accent, Color(0xFFBF5AF2), Color(0xFF0A84FF), accent)
+        }
+        else -> null
     }
+    // the gradient spins once whenever something happens: a new activity, a peek, opening or closing
+    val spin = remember { androidx.compose.animation.core.Animatable(0f) }
+    var seen by remember { mutableStateOf<Any?>(null) }
+    val eventKey = Triple(state.activities.size, state.spotlightId, state.expanded)
+    LaunchedEffect(eventKey) {
+        if (seen != null && seen != eventKey && s.borderMode == "GRADIENT") {
+            spin.animateTo(spin.value + 360f, tween(1100, easing = FastOutSlowInEasing))
+        }
+        seen = eventKey
+    }
+    val borderMod = if (hiddenIdle || ringColors == null) Modifier else Modifier.drawWithContent {
+        drawContent()
+        val outline = shape.createOutline(size, layoutDirection, this)
+        // drawn inside the clip, so twice the width shows as 1.5dp
+        drawOutline(outline, rotatedSweep(ringColors, spin.value, center), style = Stroke(3.dp.toPx()))
+    }
+    val ringPaint: () -> Pair<List<Color>, Float>? = { ringColors?.let { it to spin.value } }
 
     // ---- gestures on the pill
     val onGesture by rememberUpdatedState<(Gest) -> Unit> { g ->
@@ -518,7 +607,7 @@ private fun IslandContent(state: IslandState, host: IslandHost, preview: Boolean
                         scaleX = 1f + kotlin.math.abs(dragPx) / (maxPull * 14f)
                     },
             ) {
-                CompositionLocalProvider(LocalPillDrag provides dragInfo) {
+                CompositionLocalProvider(LocalPillDrag provides dragInfo, LocalRingPaint provides ringPaint) {
                 AnimatedContent(
                     targetState = face,
                     modifier = Modifier
@@ -868,6 +957,7 @@ private fun CameraRing(a: IslandActivity, accent: Color) {
         Color(android.graphics.Color.HSVToColor(hsv))
     }
     val drag = LocalPillDrag.current
+    val ringPaint = LocalRingPaint.current
     // stays put over the camera while the pill is dragged sideways
     Canvas(Modifier.fillMaxSize().graphicsLayer {
         val (px, sx) = drag()
@@ -880,7 +970,11 @@ private fun CameraRing(a: IslandActivity, accent: Color) {
         val tl = Offset(c.x - r, c.y - r)
         val sz = Size(r * 2, r * 2)
         drawArc(accent.copy(alpha = 0.16f), 0f, 360f, false, tl, sz, style = Stroke(w))
-        if (frac > 0f) {
+        val paint = ringPaint()
+        if (paint != null && frac > 0f) {
+            // same colours at the same angles as the border around it
+            drawArc(rotatedSweep(paint.first, paint.second, c), -90f, 360f * frac, false, tl, sz, style = Stroke(w, cap = StrokeCap.Round))
+        } else if (frac > 0f) {
             rotate(-90f, c) {
                 drawArc(
                     Brush.sweepGradient(
@@ -1023,14 +1117,12 @@ private fun ExpandedContent(state: IslandState, host: IslandHost, preview: Boole
             if (a != null) Box(
                 Modifier
                     .fillMaxWidth()
-                    // tapping the card itself (not its buttons) opens it, just like tapping the pill:
-                    // the chat for a message, the player for music, the clock for a timer
-                    .pointerInput(a.id) {
-                        detectTapGestures(onTap = {
-                            Haptics.click(view)
-                            Actions.run(ctx, ControlItem(ActionType.OPEN_ACTIVITY_APP), a, state, preview)
-                        })
-                    }
+                    .popOrOpen(a, view, onOpen = {
+                        // a quick tap on the card opens it, just like tapping the pill
+                        Actions.run(ctx, ControlItem(ActionType.OPEN_ACTIVITY_APP), a, state, preview)
+                    }, onPop = {
+                        if (preview) Island.removeFrom(state, a.id) else app.dynaisland.service.IslandNotificationService.instance?.pop(a.id) ?: Island.remove(a.id)
+                    })
                     .padding(horizontal = 18.dp),
             ) {
                 ExpandedCard(a, accentOf(a, s), preview, host, state)
@@ -1440,7 +1532,7 @@ private fun GenericCard(a: IslandActivity, accent: Color, host: IslandHost, stat
             Column(Modifier.weight(1f)) {
                 if (a.appName.isNotBlank() && a.kind != Kind.SYSTEM) T(a.appName, 11, accent.copy(alpha = 0.95f), FontWeight.SemiBold)
                 T(a.title, 16, Color.White, FontWeight.Bold)
-                if (a.text.isNotBlank()) T(a.text, 13, SOFT, maxLines = 3)
+                if (a.text.isNotBlank() && a.messages.size <= 1) T(a.text, 13, SOFT, maxLines = 3)
             }
             if (a.timerEnd > 0L) {
                 val now = rememberNow(true)
@@ -1450,6 +1542,26 @@ private fun GenericCard(a: IslandActivity, accent: Color, host: IslandHost, stat
         if (a.progress >= 0f || a.indeterminate) {
             Spacer(Modifier.height(10.dp))
             Bar(if (a.indeterminate) -1f else a.progress, accent)
+        }
+        if (a.messages.size > 1) {
+            // the conversation so far, newest at the bottom, like a chat
+            Spacer(Modifier.height(10.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                for (m in a.messages.takeLast(4)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = if (m.me) Arrangement.End else Arrangement.Start) {
+                        Column(
+                            Modifier
+                                .widthIn(max = 250.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(if (m.me) accent.copy(alpha = 0.85f) else CHIP)
+                                .padding(horizontal = 11.dp, vertical = 6.dp),
+                        ) {
+                            if (!m.me && m.sender != a.title) T(m.sender, 10, accent, FontWeight.SemiBold)
+                            T(m.text, 13, if (m.me) Color.Black else Color.White, maxLines = 4)
+                        }
+                    }
+                }
+            }
         }
         if (replying) {
             Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1463,8 +1575,9 @@ private fun GenericCard(a: IslandActivity, accent: Color, host: IslandHost, stat
                     if (draft.isEmpty()) T("Reply…", 14, Color(0x88FFFFFF))
                 }
                 ActionChip("Send", Tone.GOOD) {
+                    // stays open so you can keep chatting; swipe up or tap away to close
                     if (draft.isNotBlank()) a.reply?.invoke(draft.trim())
-                    draft = ""; replying = false
+                    draft = ""
                 }
             }
         } else if (a.actions.isNotEmpty() || a.reply != null) {
