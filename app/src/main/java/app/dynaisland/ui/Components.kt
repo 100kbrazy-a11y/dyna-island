@@ -56,9 +56,15 @@ val Line = Color(0xFF26262B)
 val Blue: Color
     get() = if (app.dynaisland.DynaApp.prefs.systemColors) (app.dynaisland.engine.Env.systemAccent(1, light = false) ?: Color(0xFF0A84FF)) else Color(0xFF0A84FF)
 val Muted = Color(0xFF9A9AA3)
-val Good = Color(0xFF30D158)
+/** Main button colour: the phone's Material You colour (the island border's colour), or your accent. */
+val Good: Color
+    get() = if (app.dynaisland.DynaApp.prefs.systemColors) (app.dynaisland.engine.Env.systemAccent(1) ?: Color(app.dynaisland.DynaApp.prefs.accent))
+    else Color(app.dynaisland.DynaApp.prefs.accent)
 val Warn = Color(0xFFFF9F0A)
-val Bad = Color(0xFFFF453A)
+/** Second button colour (stop, remove, decline): the theme's other border colour instead of bright red. */
+val Bad: Color
+    get() = if (app.dynaisland.DynaApp.prefs.systemColors) (app.dynaisland.engine.Env.systemAccent(3) ?: Good)
+    else Good.copy(alpha = 0.7f)
 
 @Composable
 fun DynaTheme(content: @Composable () -> Unit) {

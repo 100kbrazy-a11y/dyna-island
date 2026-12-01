@@ -138,13 +138,26 @@ object NotificationMapper {
         // actions: up to three buttons + an inline reply
         val acts = ArrayList<ActivityAction>()
         var reply: ((String) -> Unit)? = null
+        val clockApp = pkg.contains("clock", true)
         n.actions?.forEach { act ->
             val ri = act.remoteInputs
             if (ri != null && ri.isNotEmpty()) {
                 if (reply == null) reply = { txt -> sendReply(ctx, act, txt) }
             } else if (acts.size < 3) {
-                val label = act.title?.toString().orEmpty().ifBlank { "Action" }
-                acts.add(ActivityAction(label, tone(label)) { try { act.actionIntent?.send() } catch (_: Throwable) {} })
+                var label = act.title?.toString().orEmpty().ifBlank { "Action" }
+                val low = label.lowercase()
+                if (clockApp && (low.contains("+") || low.contains("add") || low.contains("1 min") || low.contains("minute"))) return@forEach
+                var tone = tone(label)
+                if (clockApp && low.contains("reset")) {
+                    // "Reset" on a timer the island started deletes it in Google Clock; either way it's gone from here
+                    label = when {
+                        low.contains("both") -> "Remove both"
+                        low.contains("all") -> "Remove all"
+                        else -> "Remove"
+                    }
+                    tone = Tone.BAD
+                }
+                acts.add(ActivityAction(label, tone) { try { act.actionIntent?.send() } catch (_: Throwable) {} })
             }
         }
         val open: () -> Unit = { openLikeATap(ctx, svc, sbn) }

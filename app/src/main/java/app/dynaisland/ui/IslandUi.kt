@@ -43,6 +43,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.draw.drawWithContent
@@ -1232,15 +1233,17 @@ private fun ControlIcon(it: ControlItem, a: IslandActivity?, run: (ControlItem, 
 
 @Composable
 fun ActionChip(label: String, tone: Tone, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    // buttons follow the theme (and the island's border) instead of bright green and red
     val bg = when (tone) {
-        Tone.GOOD -> Color(0xFF30D158)
-        Tone.BAD -> Color(0xFFFF453A)
+        Tone.GOOD -> Good
+        Tone.BAD -> Bad
         Tone.NEUTRAL -> CHIP
     }
+    val fg = if (tone != Tone.NEUTRAL && bg.luminance() > 0.45f) Color(0xFF1B1B1F) else Color.White
     Box(
         modifier.height(40.dp).clip(RoundedCornerShape(20.dp)).background(bg).tap(onClick),
         contentAlignment = Alignment.Center,
-    ) { T(label, 14, Color.White, FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 14.dp)) }
+    ) { T(label, 14, fg, FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 14.dp)) }
 }
 
 @Composable
@@ -1381,13 +1384,13 @@ private fun CallCard(a: IslandActivity, accent: Color) {
     Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             if (a.art != null) Pic(a.art, 56.dp, 28.dp) else Box(
-                Modifier.size(56.dp).clip(CircleShape).background(Color(0xFF30D158)), contentAlignment = Alignment.Center
+                Modifier.size(56.dp).clip(CircleShape).background(Good), contentAlignment = Alignment.Center
             ) { Ico(Ic.PHONE, Color.White, 24.dp, 1.9f) }
             Column(Modifier.weight(1f)) {
                 T(a.title, 19, Color.White, FontWeight.Bold)
                 if (a.timerStart > 0) {
                     val now = rememberNow(true)
-                    T(fmtClock(now - a.timerStart, false), 15, Color(0xFF30D158))
+                    T(fmtClock(now - a.timerStart, false), 15, Good)
                 } else T(a.text.ifBlank { "Incoming call" }, 14, SOFT)
             }
         }
